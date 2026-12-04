@@ -2,6 +2,13 @@ import { audioAssets, wav } from "./audio";
 import { uid, validateProject } from "./model";
 import type { Project } from "./model";
 export const PROJECT_FILE_LIMIT = 200_000_000;
+const projectAudioIds = (project: Project) =>
+  new Set(
+    project.tracks.flatMap((t) => [
+      ...(t.sample ? [t.sample.audio] : []),
+      ...t.clips.flatMap((c) => (c.audio ? [c.audio] : [])),
+    ]),
+  );
 const sizeError = () =>
   new Error(
     "Project backups support up to 200 MB. Export audio stems and save a shorter session before creating a backup.",
@@ -35,11 +42,7 @@ async function read<T>(store: string, key: string): Promise<T | undefined> {
 export async function saveProject(project: Project) {
   migrateIdentity(project);
   const d = await db();
-  const ids = new Set(
-    project.tracks.flatMap((t) =>
-      t.clips.flatMap((c) => (c.audio ? [c.audio] : [])),
-    ),
-  );
+  const ids = projectAudioIds(project);
   const tx = d.transaction(["projects", "audio"], "readwrite");
   tx.objectStore("projects").put(project, "autosave");
   for (const id of ids) {
@@ -86,9 +89,7 @@ export async function restoreProject(project?: Project) {
   const p = project || (await read<Project>("projects", "autosave"));
   if (!p || !validateProject(p)) return undefined;
   migrateIdentity(p);
-  const ids = new Set(
-    p.tracks.flatMap((t) => t.clips.flatMap((c) => (c.audio ? [c.audio] : []))),
-  );
+  const ids = projectAudioIds(p);
   // Restoring does not unlock playback or request microphone permission.
   for (const id of ids) {
     const stored = await read<{ sampleRate: number; channels: Float32Array[] }>(
@@ -131,11 +132,7 @@ function migrateIdentity(project: Project) {
 }
 export async function projectFile(project: Project) {
   const audio: Record<string, string> = {};
-  const ids = new Set(
-    project.tracks.flatMap((t) =>
-      t.clips.flatMap((c) => (c.audio ? [c.audio] : [])),
-    ),
-  );
+  const ids = projectAudioIds(project);
   for (const id of ids)
     if (!audioAssets.has(id))
       throw new Error(
@@ -153,17 +150,16 @@ export async function projectFile(project: Project) {
       );
     }, 0);
   if (estimate > PROJECT_FILE_LIMIT) throw sizeError();
-  for (const t of project.tracks)
-    for (const c of t.clips)
-      if (c.audio && audioAssets.has(c.audio) && !audio[c.audio]) {
-        const blob = wav(audioAssets.get(c.audio)!, 24);
-        audio[c.audio] = await new Promise<string>((resolve, reject) => {
-          const fr = new FileReader();
-          fr.onload = () => resolve(fr.result as string);
-          fr.onerror = reject;
-          fr.readAsDataURL(blob);
-        });
-      }
+  for (const id of ids)
+    if (audioAssets.has(id)) {
+      const blob = wav(audioAssets.get(id)!, 24);
+      audio[id] = await new Promise<string>((resolve, reject) => {
+        const fr = new FileReader();
+        fr.onload = () => resolve(fr.result as string);
+        fr.onerror = reject;
+        fr.readAsDataURL(blob);
+      });
+    }
   const result = new Blob([JSON.stringify({ ...project, audio })], {
     type: "application/json",
   });
@@ -180,11 +176,7 @@ export async function openProject(file: File) {
   value.id = uid();
   const audio =
     (value as Project & { audio?: Record<string, string> }).audio || {};
-  const ids = new Set(
-    value.tracks.flatMap((t) =>
-      t.clips.flatMap((c) => (c.audio ? [c.audio] : [])),
-    ),
-  );
+  const ids = projectAudioIds(value);
   const imported = new Map<string, { id: string; buffer: AudioBuffer }>();
   for (const id of ids) {
     const data = audio[id];
@@ -198,8 +190,10 @@ export async function openProject(file: File) {
     });
   }
   // Commit only after every asset has decoded. Imported IDs never enter the shared namespace.
-  for (const t of value.tracks)
+  for (const t of value.tracks) {
+    if (t.sample) t.sample.audio = imported.get(t.sample.audio)!.id;
     for (const c of t.clips) if (c.audio) c.audio = imported.get(c.audio)!.id;
+  }
   for (const { id, buffer } of imported.values()) audioAssets.set(id, buffer);
   delete (value as Project & { audio?: unknown }).audio;
   return value;

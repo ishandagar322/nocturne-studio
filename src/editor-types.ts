@@ -9,6 +9,7 @@ export type EditorProps = {
   notify: (s: string) => void;
   selectedNote: string;
   setSelectedNote: (id: string) => void;
+  select: (track: string, clip?: string) => void;
   playing: boolean;
   position: number;
 };

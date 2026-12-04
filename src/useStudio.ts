@@ -587,6 +587,7 @@ export function useStudio() {
     recordSeconds,
     closeModal,
     editorProps: {
+      select,
       project,
       track,
       clip,

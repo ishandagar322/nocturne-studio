@@ -4,7 +4,9 @@ import { engine, synthBuffer } from "./audio";
 import type { EditorProps } from "./editor-types";
 import { effects, instrumentName, instruments, uid } from "./model";
 import { IconButton, Slider } from "./ui";
-export default function Instrument({ track, edit }: EditorProps) {
+import Sampler from "./Sampler";
+export default function Instrument(props: EditorProps) {
+  const { track, edit } = props;
   const [effectType, setEffectType] = useState("Reverb");
   const waveform = useMemo(() => {
     const ctx = new OfflineAudioContext(1, 1, 8000);
@@ -13,12 +15,13 @@ export default function Instrument({ track, edit }: EditorProps) {
       track.instrument,
       60 + track.detune / 100,
       0.5,
+      track.variant ?? 0,
     ).getChannelData(0);
     return Array.from(
       { length: 700 },
       (_, i) => `${i},${35 + (data[i + 200] || 0) * 60}`,
     ).join(" L ");
-  }, [track.instrument, track.detune]);
+  }, [track.instrument, track.detune, track.variant]);
   const patch = (fn: (t: typeof track) => void) =>
     edit((p) => {
       const t = p.tracks.find((x) => x.id === track.id);
@@ -40,6 +43,8 @@ export default function Instrument({ track, edit }: EditorProps) {
               onChange={(e) =>
                 patch((t) => {
                   t.instrument = e.target.value;
+                  t.variant = 0;
+                  t.sample = undefined;
                 })
               }
             >
@@ -149,14 +154,13 @@ export default function Instrument({ track, edit }: EditorProps) {
               key={i}
               aria-label={`Audition note ${48 + i}`}
               className={[1, 3, 6, 8, 10].includes(i % 12) ? "black" : ""}
-              onPointerDown={() =>
-                void engine.preview(track.instrument, 48 + i, 0.5)
-              }
+              onPointerDown={() => void engine.previewTrack(track, 48 + i, 0.5)}
             >
               {i % 12 === 0 ? `C${3 + i / 12}` : ""}
             </button>
           ))}
         </div>
+        <Sampler {...props} />
       </div>
       <div className="effects-chain">
         <header>

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Search,
   Play,
@@ -11,7 +11,7 @@ import {
   FolderOpen,
 } from "lucide-react";
 import { engine, synthBuffer } from "./audio";
-import { instruments, keys, library } from "./model";
+import { instruments, isDrum, keys, library } from "./model";
 import type { Sound } from "./model";
 import { IconButton, Waveform } from "./ui";
 export default function Library({
@@ -50,11 +50,15 @@ export default function Library({
               ? favorites.includes(s.id)
               : s.category === category)) &&
           (kind === "All" || s.loop === (kind === "Loops")) &&
-          (!bpm || Math.abs(s.bpm - +bpm) <= 10) &&
-          (!key || s.key === +key),
+          (!bpm || !s.loop || Math.abs(s.bpm - +bpm) <= 10) &&
+          (!key ||
+            isDrum(s.instrument) ||
+            s.category === "FX" ||
+            s.key === +key),
       ),
     [search, category, favorites, kind, bpm, key],
   );
+  useEffect(() => () => engine.stopPreview(), []);
   const toggle = (id: string) =>
     setFavorites((old) => {
       const next = old.includes(id)
@@ -178,6 +182,24 @@ export default function Library({
           <div className="sound-count">
             {results.length} original sounds <span>Drag to arrange</span>
           </div>
+          {(search ||
+            category !== "All sounds" ||
+            kind !== "All" ||
+            bpm ||
+            key) && (
+            <button
+              className="small-button library-clear"
+              onClick={() => {
+                setSearch("");
+                setCategory("All sounds");
+                setKind("All");
+                setBpm("");
+                setKey("");
+              }}
+            >
+              Clear library filters
+            </button>
+          )}
           <div className="sound-list">
             {results.map((s) => (
               <div
@@ -192,9 +214,19 @@ export default function Library({
                 <IconButton
                   label={`Preview ${s.name}`}
                   onClick={() => {
+                    if (preview === s.id) {
+                      engine.stopPreview();
+                      setPreview("");
+                      return;
+                    }
                     setPreview(s.id);
-                    void engine.previewSound(s);
-                    setTimeout(() => setPreview(""), s.loop ? 4000 : 1000);
+                    void engine
+                      .previewSound(s, () =>
+                        setPreview((old) => (old === s.id ? "" : old)),
+                      )
+                      .catch(() =>
+                        setPreview((old) => (old === s.id ? "" : old)),
+                      );
                   }}
                 >
                   <Play

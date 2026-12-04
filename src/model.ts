@@ -5,6 +5,8 @@ export type Note = {
   length: number;
   velocity: number;
   probability: number;
+  // Optional destination MIDI pitch for an 808 glide; old projects stay unchanged.
+  slide?: number;
 };
 export type Effect = {
   id: string;
@@ -36,6 +38,15 @@ export type Track = {
   name: string;
   color: string;
   instrument: string;
+  variant?: number;
+  sample?: {
+    audio: string;
+    name: string;
+    root: number;
+    start: number;
+    end: number;
+    reverse: boolean;
+  };
   volume: number;
   pan: number;
   mute: boolean;
@@ -173,11 +184,195 @@ const adjectives = [
   "Ember",
   "Solstice",
 ];
+const drumNames: Record<string, string[]> = {
+  kick: [
+    "Tight punch",
+    "Deep tunnel",
+    "Hard knock",
+    "Short thump",
+    "Soft pillow",
+    "Dirty stomp",
+    "Click attack",
+    "Round boom",
+    "Dry drill",
+    "Low rumble",
+    "Saturated",
+    "Body blow",
+    "Bright snap",
+    "Muted knock",
+    "Heavy floor",
+    "Air punch",
+  ],
+  snare: [
+    "Dust",
+    "Crack",
+    "Paper",
+    "Metal",
+    "Soft brush",
+    "Crunch",
+    "Dry snap",
+    "Wide noise",
+    "Drill slap",
+    "Thin snap",
+    "Low body",
+    "Rattle",
+    "Bright crack",
+    "Muted",
+    "Grain",
+    "Air tail",
+  ],
+  clap: [
+    "Close",
+    "Wide",
+    "Dry",
+    "Bright",
+    "Soft",
+    "Crunch",
+    "Triple",
+    "Room",
+    "Drill",
+    "Short",
+    "Low",
+    "Scatter",
+    "Sharp",
+    "Muted",
+    "Layered",
+    "Air",
+  ],
+  hat: [
+    "Tight",
+    "Metal",
+    "Dust",
+    "Bright",
+    "Soft",
+    "Crunch",
+    "Tick",
+    "Air",
+    "Drill",
+    "Short",
+    "Dark",
+    "Shaker",
+    "Sharp",
+    "Muted",
+    "Sizzle",
+    "Glass",
+  ],
+  openhat: [
+    "Tight",
+    "Metal",
+    "Dust",
+    "Bright",
+    "Soft",
+    "Crunch",
+    "Tick",
+    "Air",
+    "Drill",
+    "Short",
+    "Dark",
+    "Shaker",
+    "Sharp",
+    "Muted",
+    "Sizzle",
+    "Glass",
+  ],
+  perc: [
+    "Wood",
+    "Metal",
+    "Hollow",
+    "Bright",
+    "Soft",
+    "Crunch",
+    "Clave",
+    "Air",
+    "Drill",
+    "Short",
+    "Low",
+    "Bell",
+    "Sharp",
+    "Muted",
+    "Knock",
+    "Glass",
+  ],
+  cymbal: [
+    "Tight",
+    "Metal",
+    "Dust",
+    "Bright",
+    "Soft",
+    "Crunch",
+    "Splash",
+    "Air",
+    "Drill",
+    "Short",
+    "Dark",
+    "Shimmer",
+    "Sharp",
+    "Muted",
+    "Sizzle",
+    "Glass",
+  ],
+  rim: [
+    "Wood",
+    "Metal",
+    "Hollow",
+    "Bright",
+    "Soft",
+    "Crunch",
+    "Clave",
+    "Air",
+    "Drill",
+    "Short",
+    "Low",
+    "Bell",
+    "Sharp",
+    "Muted",
+    "Knock",
+    "Glass",
+  ],
+  "808": [
+    "Clean sine",
+    "Warm tube",
+    "Short pluck",
+    "Deep sustain",
+    "Soft sub",
+    "Fuzz",
+    "Hard clip",
+    "Hollow",
+    "Drill growl",
+    "Short punch",
+    "Dark round",
+    "Reese edge",
+    "Bright buzz",
+    "Muted sub",
+    "Heavy drive",
+    "Air grit",
+  ],
+  reese: [
+    "Clean",
+    "Warm",
+    "Short",
+    "Deep",
+    "Soft",
+    "Fuzz",
+    "Hard",
+    "Hollow",
+    "Drill",
+    "Punch",
+    "Dark",
+    "Wide",
+    "Bright",
+    "Muted",
+    "Heavy",
+    "Grit",
+  ],
+};
 export const library: Sound[] = instruments.flatMap(
   ([family, instrument, title], index) =>
-    Array.from({ length: 8 }, (_, v) => ({
+    Array.from({ length: drumNames[instrument] ? 16 : 8 }, (_, v) => ({
       id: `sound-${index}-${v}`,
-      name: `${adjectives[v]} ${title}`,
+      name: drumNames[instrument]
+        ? `${drumNames[instrument][v]} ${title}`
+        : `${adjectives[v]} ${title}`,
       category:
         family === "Keys" || family === "Strings" || family === "Synths"
           ? "Melodic"
@@ -186,8 +381,8 @@ export const library: Sound[] = instruments.flatMap(
             : family,
       instrument,
       variant: v,
-      bpm: [140, 120, 90, 150, 100, 128, 160, 110][v],
-      key: [9, 0, 5, 2, 7, 4, 10, 6][v],
+      bpm: [140, 120, 90, 150, 100, 128, 160, 110][v % 8],
+      key: [9, 0, 5, 2, 7, 4, 10, 6][v % 8],
       loop: !["Drums", "Bass", "FX"].includes(family),
     })),
 );
@@ -250,6 +445,27 @@ export const n = (
   length = 0.5,
   velocity = 0.75,
 ): Note => ({ id: uid(), pitch, start, length, velocity, probability: 1 });
+
+// The selected clip wins over the transport position while editing a variation.
+export function rackContext(
+  t: Track,
+  selectedTrack: string,
+  selectedClip: string | undefined,
+  position: number,
+) {
+  const clip =
+    (t.id === selectedTrack
+      ? t.clips.find((c) => c.id === selectedClip && !c.audio)
+      : undefined) ||
+    t.clips.find(
+      (c) => !c.audio && c.start <= position && c.start + c.length > position,
+    ) ||
+    t.clips.find((c) => !c.audio);
+  return {
+    clip,
+    pattern: t.patterns.find((p) => p.id === clip?.pattern) || t.patterns[0],
+  };
+}
 export const templates = [
   {
     name: "Midnight in motion",
@@ -423,6 +639,19 @@ export function validateProject(value: unknown): value is Project {
       (t) =>
         typeof t.id === "string" &&
         instruments.some((i) => i[1] === t.instrument) &&
+        (t.variant === undefined ||
+          (Number.isInteger(t.variant) && t.variant >= 0 && t.variant <= 15)) &&
+        (!t.sample ||
+          (typeof t.sample.audio === "string" &&
+            typeof t.sample.name === "string" &&
+            [t.sample.root, t.sample.start, t.sample.end].every(
+              Number.isFinite,
+            ) &&
+            t.sample.root >= 0 &&
+            t.sample.root <= 127 &&
+            t.sample.start >= 0 &&
+            t.sample.end > t.sample.start &&
+            typeof t.sample.reverse === "boolean")) &&
         Number.isFinite(t.volume) &&
         Number.isFinite(t.pan) &&
         t.pan >= -1 &&
@@ -482,7 +711,11 @@ export function validateProject(value: unknown): value is Project {
                 no.start >= 0 &&
                 no.length > 0 &&
                 no.pitch >= 0 &&
-                no.pitch <= 127,
+                no.pitch <= 127 &&
+                (no.slide === undefined ||
+                  (Number.isFinite(no.slide) &&
+                    no.slide >= 0 &&
+                    no.slide <= 127)),
             ),
         ) &&
         Array.isArray(t.clips) &&

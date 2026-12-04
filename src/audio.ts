@@ -18,9 +18,22 @@ export function synthBuffer(
   pitch: number,
   duration: number,
   variant = 0,
+  slide = 0,
 ): AudioBuffer {
   const sr = ctx.sampleRate;
   const drum = isDrum(instrument);
+  const voice = variant % 16,
+    tone = [
+      1, 1.22, 0.82, 1.5, 0.65, 0.92, 1.8, 0.72, 1.12, 1.6, 0.55, 1.35, 2, 0.76,
+      0.9, 1.7,
+    ][voice],
+    tail = [
+      1, 1.4, 0.55, 1.8, 0.8, 0.65, 0.42, 1.6, 0.7, 0.35, 1.2, 1.9, 0.5, 0.6,
+      1.5, 2.2,
+    ][voice],
+    drive = [1, 1.5, 1, 1.1, 0.8, 3.2, 5, 1.5, 3.8, 1.8, 1, 2.5, 3, 0.7, 6, 2][
+      voice
+    ];
   const len = Math.min(
     12,
     Math.max(
@@ -35,44 +48,63 @@ export function synthBuffer(
             cymbal: 1.7,
             perc: 0.23,
             rim: 0.11,
-          }[instrument] || 0.4
+          }[instrument]! * tail || 0.4
         : duration + 0.5,
     ),
   );
-  const key = `${sr}-${instrument}-${pitch.toFixed(2)}-${len.toFixed(2)}-${variant}`;
+  const key = `${sr}-${instrument}-${pitch.toFixed(2)}-${len.toFixed(2)}-${variant}-${slide}`;
   if (cache.has(key)) return cache.get(key)!;
   const b = ctx.createBuffer(1, Math.ceil(sr * len), sr),
     data = b.getChannelData(0),
     rnd = noise(3719 + variant * 7919);
-  const f = frequency(pitch) * (1 + variant * 0.002),
+  const f =
+      frequency(pitch) *
+      (instrument === "808" || instrument === "sub" ? 1 : 1 + variant * 0.002),
     pi = Math.PI * 2,
     brightness = 1 + variant * 0.11;
-  let prev = 0,
+  let phase = 0,
+    prev = 0,
     filtered = 0;
   for (let i = 0; i < data.length; i++) {
     const t = i / sr,
-      p = pi * f * t,
+      p = slide && instrument === "808" ? phase : pi * f * t,
       r = rnd(),
       high = r - prev;
     prev = r;
+    // Integrating instantaneous frequency gives a continuous, click-free glide.
+    if (slide && instrument === "808")
+      phase +=
+        (pi *
+          f *
+          2 **
+            ((slide * Math.min(1, t / Math.min(0.25, duration * 0.65))) / 12)) /
+        sr;
     filtered += 0.045 * (r - filtered);
     let x = 0;
     if (instrument === "kick" || instrument === "impact")
       x =
         Math.sin(
           pi *
-            ((43 + variant * 2) * t + 95 * 0.018 * (1 - Math.exp(-t / 0.018))),
+            (43 * tone * t +
+              (70 + voice * 8) * 0.018 * (1 - Math.exp(-t / 0.018))),
         ) *
-          Math.exp(-t * (instrument === "impact" ? 3 : 9)) +
+          Math.exp(-t * (instrument === "impact" ? 3 : 9 / tail)) +
         high * Math.exp(-t * 170) * 0.2;
     else if (instrument === "snare")
-      x = (0.75 * high + 0.25 * Math.sin(pi * 180 * t)) * Math.exp(-t * 18);
+      x =
+        ((0.45 + (voice % 4) * 0.12) * high +
+          0.35 * Math.sin(pi * 180 * tone * t)) *
+        Math.exp((-t * 18) / tail);
     else if (instrument === "clap")
       x =
         high *
-        (Math.exp(-t * 24) +
-          (t > 0.014 ? 0.55 * Math.exp(-(t - 0.014) * 95) : 0) +
-          (t > 0.027 ? 0.6 * Math.exp(-(t - 0.027) * 42) : 0)) *
+        (Math.exp((-t * 24) / tail) +
+          (t > 0.014 * tone
+            ? 0.55 * Math.exp((-(t - 0.014 * tone) * 95) / tail)
+            : 0) +
+          (t > 0.027 * tone
+            ? 0.6 * Math.exp((-(t - 0.027 * tone) * 42) / tail)
+            : 0)) *
         0.6;
     else if (["hat", "openhat", "cymbal"].includes(instrument))
       x =
@@ -83,13 +115,15 @@ export function synthBuffer(
           ) *
             0.06) *
         Math.exp(
-          -t * (instrument === "hat" ? 65 : instrument === "openhat" ? 9 : 3.5),
+          (-t *
+            (instrument === "hat" ? 65 : instrument === "openhat" ? 9 : 3.5)) /
+            tail,
         );
     else if (instrument === "perc" || instrument === "rim")
       x =
-        (Math.sin(pi * (instrument === "rim" ? 1120 : 330) * t) +
-          0.3 * Math.sin(pi * 1820 * t)) *
-        Math.exp(-t * 45);
+        (Math.sin(pi * (instrument === "rim" ? 1120 : 330) * tone * t) +
+          0.3 * Math.sin(pi * 1820 * tone * t)) *
+        Math.exp((-t * 45) / tail);
     else if (instrument === "vinyl")
       x = filtered * 0.45 + (Math.abs(r) > 0.999 ? r * 0.12 : 0);
     else if (instrument === "riser") x = high * Math.min(1, t / len) * 0.3;
@@ -99,9 +133,14 @@ export function synthBuffer(
           (Math.sin(
             p + (instrument === "808" ? 0.9 * (1 - Math.exp(-t * 30)) : 0),
           ) +
-            0.1 * Math.sin(p * 2)) *
-            (instrument === "808" ? 1.8 : 1),
-        ) * 0.8;
+            (0.05 + (voice % 4) * 0.09) * Math.sin(p * 2) +
+            (voice > 7 ? 0.08 * Math.sin(p * 3) : 0)) *
+            (instrument === "808" ? 1.3 * drive : 1),
+        ) *
+        0.8 *
+        (instrument === "808"
+          ? Math.exp(-t * (voice === 2 || voice === 9 ? 6 : 0.12 / tail))
+          : 1);
     else if (
       ["grand", "electric", "rhodes", "vintage", "synthpiano"].includes(
         instrument,
@@ -182,6 +221,7 @@ export function synthBuffer(
       ? 1
       : Math.min(1, Math.max(0, (len - t) / 0.4)) *
         (t > duration ? Math.exp(-(t - duration) * 8) : 1);
+    if (drum && drive > 1) x = Math.tanh(x * drive) / Math.sqrt(drive);
     data[i] = Math.max(-0.95, Math.min(0.95, x * attack * release * 0.65));
   }
   if (cache.size > 400) cache.delete(cache.keys().next().value!);
@@ -226,6 +266,35 @@ export function soundBuffer(ctx: BaseAudioContext, sound: Sound): AudioBuffer {
   }
   cache.set(key, b);
   return b;
+}
+
+// Trim/reverse a sampler region, never the shared source asset.
+export function samplerBuffer(ctx: BaseAudioContext, track: Track) {
+  const sample = track.sample,
+    raw = sample && audioAssets.get(sample.audio);
+  if (!sample || !raw) return undefined;
+  const start = Math.min(
+      raw.length - 1,
+      Math.floor(sample.start * raw.sampleRate),
+    ),
+    end = Math.min(
+      raw.length,
+      Math.max(start + 1, Math.ceil(sample.end * raw.sampleRate)),
+    ),
+    key = `sampler-${sample.audio}-${start}-${end}-${sample.reverse}`;
+  if (cache.has(key)) return cache.get(key)!;
+  const buffer = ctx.createBuffer(
+    raw.numberOfChannels,
+    end - start,
+    raw.sampleRate,
+  );
+  for (let c = 0; c < raw.numberOfChannels; c++) {
+    const region = raw.getChannelData(c).slice(start, end);
+    buffer.copyToChannel(sample.reverse ? region.reverse() : region, c);
+  }
+  if (cache.size > 400) cache.delete(cache.keys().next().value!);
+  cache.set(key, buffer);
+  return buffer;
 }
 
 function curve(amount: number, kind: string) {
@@ -664,7 +733,8 @@ export class AudioEngine {
             isResume = from === this.startBeat || from === 0;
           if (clip.start < from && !isResume) continue;
           const rate = clip.speed * 2 ** (clip.pitch / 12),
-            offset = clip.offset * spb + (at - clip.start) * spb * clip.speed;
+            regionStart = clip.offset * spb;
+          let offset = regionStart + (at - clip.start) * spb * rate;
           let buffer = raw;
           if (clip.reverse) {
             const id = `reverse-${clip.audio}`;
@@ -681,6 +751,12 @@ export class AudioEngine {
               audioAssets.set(id, reversed);
             }
             buffer = audioAssets.get(id)!;
+            // Reverse the chosen chop in place, not an unrelated region of the source.
+            const regionEnd = Math.min(
+              raw.duration,
+              regionStart + clip.length * spb * rate,
+            );
+            offset = raw.duration - regionEnd + (at - clip.start) * spb * rate;
           }
           if (offset >= buffer.duration) continue;
           this.source(
@@ -726,24 +802,44 @@ export class AudioEngine {
                   note.pitch * 119 + r * 13 + cycle * 29 + note.start * 97,
                 ),
               );
-              if (note.probability < hash) continue;
+              if (note.probability <= hash) continue;
               const dur =
                 Math.min(note.length, clip.start + clip.length - at) * spb;
-              const buf = synthBuffer(
-                ctx,
-                track.instrument,
-                note.pitch + clip.pitch + track.detune / 100,
-                dur + track.release,
-              );
+              const sample = track.sample
+                ? samplerBuffer(ctx, track)
+                : undefined;
+              if (track.sample && !sample) continue;
+              const rate = sample
+                ? 2 **
+                  ((note.pitch +
+                    clip.pitch +
+                    track.detune / 100 -
+                    track.sample!.root) /
+                    12)
+                : 1;
+              const buf =
+                sample ||
+                synthBuffer(
+                  ctx,
+                  track.instrument,
+                  note.pitch + clip.pitch + track.detune / 100,
+                  dur + track.release,
+                  track.variant ?? 0,
+                  note.slide === undefined ? 0 : note.slide - note.pitch,
+                );
               this.source(
                 ctx,
                 buf,
                 channel.input,
                 Math.max(ctx.currentTime, time(at)),
-                isDrum(track.instrument) ? buf.duration : dur + track.release,
+                sample
+                  ? Math.min(dur + track.release, buf.duration / rate)
+                  : isDrum(track.instrument)
+                    ? buf.duration
+                    : dur + track.release,
                 note.velocity,
                 track,
-                1,
+                rate,
                 0,
                 sources,
               );
@@ -800,12 +896,12 @@ export class AudioEngine {
     if (audioAssets.has(id)) return audioAssets.get(id);
     return undefined;
   }
-  async preview(instrument: string, pitch = 60, duration = 0.7) {
+  async preview(instrument: string, pitch = 60, duration = 0.7, variant = 0) {
     const ctx = await this.init();
     const t = { ...({} as Track), attack: 0.003, release: 0.2 };
     this.source(
       ctx,
-      synthBuffer(ctx, instrument, pitch, duration),
+      synthBuffer(ctx, instrument, pitch, duration, variant),
       ctx.destination,
       ctx.currentTime,
       duration + 0.3,
@@ -813,14 +909,45 @@ export class AudioEngine {
       t,
     );
   }
+  async previewTrack(track: Track, pitch = 60, duration = 0.7) {
+    if (!track.sample)
+      return this.preview(
+        track.instrument,
+        pitch,
+        duration,
+        track.variant ?? 0,
+      );
+    const ctx = await this.init(),
+      buffer = samplerBuffer(ctx, track);
+    if (!buffer) return;
+    const rate = 2 ** ((pitch - track.sample.root + track.detune / 100) / 12);
+    this.source(
+      ctx,
+      buffer,
+      ctx.destination,
+      ctx.currentTime,
+      Math.min(duration + track.release, buffer.duration / rate),
+      0.5,
+      track,
+      rate,
+    );
+  }
   previewSource: AudioBufferSourceNode | null = null;
-  async previewSound(sound: Sound) {
-    const ctx = await this.init();
+  previewGeneration = 0;
+  stopPreview() {
+    this.previewGeneration++;
     try {
       this.previewSource?.stop();
     } catch {
-      /* ended */
+      /* already ended */
     }
+    this.previewSource = null;
+  }
+  async previewSound(sound: Sound, onEnded?: () => void) {
+    this.stopPreview();
+    const generation = this.previewGeneration;
+    const ctx = await this.init();
+    if (generation !== this.previewGeneration) return;
     const src = ctx.createBufferSource(),
       gain = ctx.createGain();
     src.buffer = soundBuffer(ctx, sound);
@@ -828,7 +955,12 @@ export class AudioEngine {
     src.connect(gain).connect(ctx.destination);
     src.start();
     this.previewSource = src;
-    src.onended = () => gain.disconnect();
+    src.onended = () => {
+      gain.disconnect();
+      src.disconnect();
+      if (this.previewSource === src) this.previewSource = null;
+      onEnded?.();
+    };
   }
   async importAudio(file: Blob, id: string) {
     const ctx = await this.init();

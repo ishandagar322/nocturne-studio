@@ -52,6 +52,13 @@ export default function Generator({
         p.tracks.push(t);
       } else {
         const t = p.tracks.find((t) => t.id === track.id)!;
+        const previousName = instrumentName(t.instrument);
+        const nextName = instrumentName(instrument);
+        // Audio imports use filenames, which may match a preset by coincidence.
+        if (t.name === previousName && !t.clips.some((c) => c.audio))
+          t.name = nextName;
+        for (const c of t.clips)
+          if (!c.audio && c.name === previousName) c.name = nextName;
         t.instrument = instrument;
         const pat = t.patterns.find((x) => x.id === pattern.id)!;
         pat.notes = structuredClone(notes);
@@ -80,7 +87,11 @@ export default function Generator({
             Make
             <select
               value={options.kind}
-              onChange={(e) => setOptions({ ...options, kind: e.target.value })}
+              onChange={(e) => {
+                const kind = e.target.value;
+                setOptions({ ...options, kind });
+                if (kind === "808") setInstrument("808");
+              }}
             >
               {["Melody", "Chords", "Bass", "808", "Drums", "Texture"].map(
                 (x) => (

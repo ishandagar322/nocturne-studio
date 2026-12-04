@@ -52,6 +52,11 @@ export default function Generator({
         p.tracks.push(t);
       } else {
         const t = p.tracks.find((t) => t.id === track.id)!;
+        const previousName = instrumentName(t.instrument);
+        const nextName = instrumentName(instrument);
+        if (t.name === previousName) t.name = nextName;
+        for (const c of t.clips)
+          if (!c.audio && c.name === previousName) c.name = nextName;
         t.instrument = instrument;
         const pat = t.patterns.find((x) => x.id === pattern.id)!;
         pat.notes = structuredClone(notes);

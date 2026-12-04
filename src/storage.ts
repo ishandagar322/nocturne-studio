@@ -28,6 +28,7 @@ async function read<T>(store: string, key: string): Promise<T | undefined> {
   });
 }
 export async function saveProject(project: Project) {
+  project.id ||= uid();
   const d = await db();
   const ids = new Set(
     project.tracks.flatMap((t) =>
@@ -67,7 +68,7 @@ export async function saveProject(project: Project) {
     JSON.stringify(
       [
         { name: project.name, date: new Date().toISOString(), project },
-        ...recent.filter((x) => x.name !== project.name),
+        ...recent.filter((x) => x.project.id !== project.id),
       ].slice(0, 8),
     ),
   );
@@ -75,6 +76,7 @@ export async function saveProject(project: Project) {
 export async function restoreProject(project?: Project) {
   const p = project || (await read<Project>("projects", "autosave"));
   if (!p || !validateProject(p)) return undefined;
+  p.id ||= uid();
   const ids = new Set(
     p.tracks.flatMap((t) => t.clips.flatMap((c) => (c.audio ? [c.audio] : []))),
   );
@@ -121,6 +123,7 @@ export async function openProject(file: File) {
   const value = JSON.parse(await file.text());
   if (!validateProject(value))
     throw new Error("This is not a valid Nocturne project.");
+  value.id = uid();
   const audio =
     (value as Project & { audio?: Record<string, string> }).audio || {};
   const ids = new Set(value.tracks.flatMap(t => t.clips.flatMap(c => c.audio ? [c.audio] : [])));

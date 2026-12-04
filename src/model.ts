@@ -58,6 +58,7 @@ export type Track = {
   };
 };
 export type Project = {
+  id?: string;
   version: 1;
   name: string;
   bpm: number;
@@ -370,6 +371,7 @@ export function createProject(which = 0): Project {
     return t;
   });
   return {
+    id: uid(),
     version: 1,
     name: template.name,
     bpm: template.bpm,

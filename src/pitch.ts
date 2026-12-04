@@ -74,7 +74,9 @@ export function transformAudio(
     const source = buffer.getChannelData(ch),
       dest = out.getChannelData(ch),
       weights = new Float32Array(outputLength);
-    let frameIndex = 0;
+    let frameIndex = 0,
+      previousCenter = 0,
+      previousRatio = 1;
     for (let center = 0; center < outputLength + grain; center += hop) {
       const sourceCenter = center * rate,
         time = sourceCenter / sr;
@@ -91,9 +93,47 @@ export function transformAudio(
             ? (nearestScale(frame.midi, key, scale) - frame.midi) * correction
             : 0),
         ratio = 2 ** (shift / 12);
+      let alignedCenter = sourceCenter;
+      if (rate !== 1 && center > 0 && sourceCenter + grain < source.length) {
+        // Waveform-similarity alignment prevents adjacent time-stretch grains
+        // from cancelling voiced material when their source phases differ.
+        const reference = buffer.getChannelData(0);
+        let bestScore = -Infinity;
+        for (
+          let candidate = Math.max(0, Math.round(sourceCenter - hop));
+          candidate <= sourceCenter + hop;
+          candidate += 4
+        ) {
+          let dot = 0,
+            aEnergy = 0,
+            bEnergy = 0;
+          for (let j = grain / 4; j < grain - hop; j += 32) {
+            const a =
+                reference[
+                  Math.round(
+                    previousCenter + (j + hop - grain / 2) * previousRatio,
+                  )
+                ] || 0,
+              b =
+                reference[Math.round(candidate + (j - grain / 2) * ratio)] || 0;
+            dot += a * b;
+            aEnergy += a * a;
+            bEnergy += b * b;
+          }
+          const score =
+            dot / Math.sqrt(aEnergy * bEnergy + 1e-12) -
+            (Math.abs(candidate - sourceCenter) / hop) * 0.001;
+          if (score > bestScore) {
+            bestScore = score;
+            alignedCenter = candidate;
+          }
+        }
+      }
+      previousCenter = alignedCenter;
+      previousRatio = ratio;
       for (let j = 0; j < grain; j++) {
         const target = center + j - grain / 2,
-          position = sourceCenter + (j - grain / 2) * ratio;
+          position = alignedCenter + (j - grain / 2) * ratio;
         if (
           target < 0 ||
           target >= outputLength ||

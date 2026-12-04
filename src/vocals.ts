@@ -1,5 +1,6 @@
 import { uid } from "./model";
 import type { Clip, Track } from "./model";
+import { transformAudio } from "./pitch";
 
 export const clipRate = (clip: Clip) => clip.speed * 2 ** (clip.pitch / 12);
 
@@ -23,6 +24,7 @@ export function compTake(track: Track, take: Clip, start: number, end: number) {
   const phrase = sliceAudioClip(take, start, end);
   const selected = track.clips.find(
     (c) =>
+      !!c.audio &&
       Math.abs(c.start - start) < 0.00001 &&
       Math.abs(c.start + c.length - end) < 0.00001,
   );
@@ -70,4 +72,19 @@ export function vocalRegion(buffer: AudioBuffer, clip: Clip, bpm: number) {
     }
   }
   return out;
+}
+
+export function stretchVocalRegion(
+  buffer: AudioBuffer,
+  clip: Clip,
+  bpm: number,
+) {
+  // Read source-speed material first. Resampling at tape speed here would bake
+  // its pitch shift into the supposedly pitch-independent stretch.
+  const source = vocalRegion(
+    buffer,
+    { ...clip, length: clip.length * clip.speed, speed: 1, pitch: 0 },
+    bpm,
+  );
+  return transformAudio(source, clip.speed, clip.pitch);
 }

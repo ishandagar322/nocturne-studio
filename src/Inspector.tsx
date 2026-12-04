@@ -10,9 +10,8 @@ import type { Edit } from "./editor-types";
 import { colors, effects, instrumentName, uid } from "./model";
 import type { Clip, Project, Track } from "./model";
 import { audioAssets } from "./audio";
-import { transformAudio } from "./pitch";
 import { IconButton, Slider, Waveform } from "./ui";
-import { compTake, vocalRegion } from "./vocals";
+import { compTake, stretchVocalRegion } from "./vocals";
 export default function Inspector({
   project,
   track,
@@ -301,12 +300,7 @@ export default function Inspector({
                 onClick={() => {
                   const buf = audioAssets.get(clip.audio!);
                   if (buf) {
-                    const region = vocalRegion(
-                        buf,
-                        { ...clip, pitch: 0 },
-                        project.bpm,
-                      ),
-                      result = transformAudio(region, 1, clip.pitch),
+                    const result = stretchVocalRegion(buf, clip, project.bpm),
                       id = uid();
                     audioAssets.set(id, result);
                     patchClip((c) => {

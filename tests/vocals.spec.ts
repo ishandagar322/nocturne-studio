@@ -30,16 +30,24 @@ test("phrase comp keeps original takes, surrounding edits and source offsets", a
       speed: 1,
       pitch: 0,
     };
-    const midi = { ...a, id: "keep-midi", audio: undefined, start: 8, length: 4 };
+    const midi = {
+      ...a,
+      id: "keep-midi",
+      audio: undefined,
+      start: 8,
+      length: 4,
+    };
     t.clips = [structuredClone(a), midi];
     t.takes = [a, b];
     compTake(t, b, 8, 12);
-    const first = t.clips.filter((c: typeof a) => c.audio).map((c: typeof a) => ({
-      start: c.start,
-      length: c.length,
-      offset: c.offset,
-      audio: c.audio,
-    }));
+    const first = t.clips
+      .filter((c: typeof a) => c.audio)
+      .map((c: typeof a) => ({
+        start: c.start,
+        length: c.length,
+        offset: c.offset,
+        audio: c.audio,
+      }));
     const id = t.clips.find((c: typeof a) => c.audio === "second").id;
     compTake(t, a, 8, 12);
     return {
@@ -103,6 +111,42 @@ test("pitch region follows trimmed, sped-up and reversed phrase, not the full so
   expect(result.last).toBeCloseTo(3 / 6, 3);
   expect(result.reverse).toBeCloseTo(5 / 6, 3);
   expect(result.renderedDuration).toBe(1);
+});
+
+test("stretching a trimmed phrase changes duration without baking tape pitch", async ({
+  page,
+}) => {
+  const result = await page.evaluate(async () => {
+    const { createProject, stretchVocalRegion, detectPitch } = await import(
+      "/tests/harness.ts" as string
+    );
+    const p = createProject(5),
+      c = { ...p.tracks[0].clips[0], offset: 1, length: 2, speed: 2, pitch: 0 };
+    const b = new AudioBuffer({
+      length: 44100 * 4,
+      sampleRate: 44100,
+      numberOfChannels: 1,
+    });
+    for (let i = 0; i < b.length; i++)
+      b.getChannelData(0)[i] = 0.3 * Math.sin((2 * Math.PI * 220 * i) / 44100);
+    const out = stretchVocalRegion(b, c, 120);
+    const peak = Math.max(
+      ...out.getChannelData(0).slice(10000, 20000).map(Math.abs),
+    );
+    for (let i = 0; i < out.length; i++)
+      out.getChannelData(0)[i] /= Math.max(peak, 0.000001);
+    const frames = detectPitch(out);
+    return {
+      duration: out.duration,
+      peak,
+      pitch:
+        frames.reduce((sum: number, f: { midi: number }) => sum + f.midi, 0) /
+        frames.length,
+    };
+  });
+  expect(result.duration).toBe(1);
+  expect(result.peak).toBeGreaterThan(0.000001);
+  expect(result.pitch).toBeCloseTo(57, 0);
 });
 
 test("archived vocal takes survive portable backup and local recovery without playing together", async ({

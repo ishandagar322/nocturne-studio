@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Play, Plus, Shuffle } from "lucide-react";
 import type { EditorProps } from "./editor-types";
 import { engine } from "./audio";
@@ -283,41 +283,31 @@ export default function Sequencer({
           </strong>
           <label>
             Velocity{" "}
-            <input
+            <StepNumber
               aria-label="Step velocity"
-              type="number"
-              min="1"
-              max="100"
+              min={1}
+              max={100}
               value={Math.round(selected.velocity * 100)}
-              onChange={(e) => {
-                if (e.target.value)
-                  patchNote((n) => {
-                    n.velocity = Math.max(
-                      0.01,
-                      Math.min(1, +e.target.value / 100),
-                    );
-                  });
-              }}
+              onCommit={(value) =>
+                patchNote((n) => {
+                  n.velocity = value / 100;
+                })
+              }
             />
             %
           </label>
           <label>
             Chance{" "}
-            <input
+            <StepNumber
               aria-label="Step probability"
-              type="number"
-              min="0"
-              max="100"
+              min={0}
+              max={100}
               value={Math.round(selected.probability * 100)}
-              onChange={(e) => {
-                if (e.target.value)
-                  patchNote((n) => {
-                    n.probability = Math.max(
-                      0,
-                      Math.min(1, +e.target.value / 100),
-                    );
-                  });
-              }}
+              onCommit={(value) =>
+                patchNote((n) => {
+                  n.probability = value / 100;
+                })
+              }
             />
             %
           </label>
@@ -325,38 +315,31 @@ export default function Sequencer({
             <>
               <label>
                 Pitch{" "}
-                <input
+                <StepNumber
                   aria-label="Step pitch"
-                  type="number"
-                  min="12"
-                  max="96"
+                  min={12}
+                  max={96}
                   value={selected.pitch}
-                  onChange={(e) => {
-                    if (e.target.value)
-                      patchNote((n) => {
-                        n.pitch = Math.max(12, Math.min(96, +e.target.value));
-                      });
-                  }}
+                  onCommit={(value) =>
+                    patchNote((n) => {
+                      n.pitch = Math.round(value);
+                    })
+                  }
                 />
               </label>
               <label>
                 Beats{" "}
-                <input
+                <StepNumber
                   aria-label="Step length"
-                  type="number"
-                  min=".125"
-                  max="16"
-                  step=".125"
+                  min={0.125}
+                  max={16}
+                  step={0.125}
                   value={selected.length}
-                  onChange={(e) => {
-                    if (e.target.value)
-                      patchNote((n) => {
-                        n.length = Math.max(
-                          0.125,
-                          Math.min(16, +e.target.value),
-                        );
-                      });
-                  }}
+                  onCommit={(value) =>
+                    patchNote((n) => {
+                      n.length = value;
+                    })
+                  }
                 />
               </label>
               <label>
@@ -410,5 +393,50 @@ export default function Sequencer({
         </button>
       </div>
     </div>
+  );
+}
+
+function StepNumber({
+  value,
+  min,
+  max,
+  step = 1,
+  onCommit,
+  "aria-label": label,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  onCommit: (value: number) => void;
+  "aria-label": string;
+}) {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => {
+    setDraft(String(value));
+  }, [value]);
+  return (
+    <input
+      aria-label={label}
+      type="number"
+      min={min}
+      max={max}
+      step={step}
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        if (!draft.trim() || !Number.isFinite(Number(draft))) {
+          setDraft(String(value));
+          return;
+        }
+        const next = Math.max(min, Math.min(max, Number(draft)));
+        setDraft(String(next));
+        if (next !== value) onCommit(next);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+        if (e.key === "Escape") setDraft(String(value));
+      }}
+    />
   );
 }

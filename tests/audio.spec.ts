@@ -414,3 +414,102 @@ test("overlapping same-pitch notes are not lost during MIDI roundtrip", async ({
     { start: 0.5, length: 1 },
   ]);
 });
+test("drum step coverage respects split clips and the maximum song length", async ({
+  page,
+}) => {
+  const result = await page.evaluate(async () => {
+    const { createProject, arrangePatternStep, validateProject, uid } =
+      await import("/tests/harness.ts" as string);
+    const p = createProject(5),
+      t = p.tracks[0],
+      pat = t.patterns[0],
+      left = t.clips[0];
+    pat.length = 8;
+    left.length = 4;
+    t.clips.push({ ...left, id: uid(), start: 4, offset: 4 });
+    const covered = arrangePatternStep(p, t, pat, 4.5, 0.5, left.id),
+      splitLength = left.length;
+    t.clips = [left];
+    p.bars = 256;
+    left.start = 1020;
+    const rejected = !arrangePatternStep(p, t, pat, 16, 0.5, left.id);
+    return {
+      covered,
+      splitLength,
+      rejected,
+      bars: p.bars,
+      valid: validateProject(p),
+    };
+  });
+  expect(result).toEqual({
+    covered: true,
+    splitLength: 4,
+    rejected: true,
+    bars: 256,
+    valid: true,
+  });
+});
+
+test("legacy recent projects migrate without evicting another song", async ({
+  page,
+}) => {
+  const result = await page.evaluate(async () => {
+    const { createProject, restoreProject, saveProject } = await import(
+      "/tests/harness.ts" as string
+    );
+    const legacy = createProject(5);
+    delete legacy.id;
+    const recent = Array.from({ length: 8 }, (_, i) => ({
+      name: `Song ${i}`,
+      date: "2026-01-01",
+      project: i === 0 ? legacy : createProject(i % 5),
+    }));
+    localStorage.setItem("nocturne-recents", JSON.stringify(recent));
+    const p = await restoreProject(structuredClone(legacy));
+    await saveProject(p);
+    const restored = JSON.parse(
+      localStorage.getItem("nocturne-recents") || "[]",
+    );
+    return {
+      count: restored.length,
+      songIds: new Set(
+        restored.map((r: { project: { id: string } }) => r.project.id),
+      ).size,
+      lastPreserved: restored.some(
+        (r: { project: { id: string } }) =>
+          r.project.id === recent[7].project.id,
+      ),
+    };
+  });
+  expect(result).toEqual({ count: 8, songIds: 8, lastPreserved: true });
+});
+
+test("portable backups preserve48kHz sample positions rather than resampling", async ({
+  page,
+}) => {
+  const result = await page.evaluate(async () => {
+    const { createProject, audioAssets, projectFile, openProject } =
+      await import("/tests/harness.ts" as string);
+    const p = createProject(5),
+      b = new AudioBuffer({
+        numberOfChannels: 1,
+        length: 4800,
+        sampleRate: 48000,
+      });
+    b.getChannelData(0)[1000] = 0.5;
+    audioAssets.set("rate-48k", b);
+    p.tracks[0].clips[0].audio = "rate-48k";
+    const restored = await openProject(
+      new File([await projectFile(p)], "48k.nocturne"),
+    );
+    const buffer = audioAssets.get(restored.tracks[0].clips[0].audio)!;
+    return {
+      rate: buffer.sampleRate,
+      length: buffer.length,
+      peak: buffer.getChannelData(0)[1000],
+    };
+  });
+  expect(result.rate).toBe(48000);
+  expect(result.length).toBe(4800);
+  expect(result.peak).toBeCloseTo(0.5, 6);
+});

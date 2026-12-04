@@ -2,7 +2,14 @@ import { useState } from "react";
 import { Play, Plus, Shuffle } from "lucide-react";
 import type { EditorProps } from "./editor-types";
 import { engine } from "./audio";
-import { arrangePatternStep, isDrum, library, makeTrack, n, uid } from "./model";
+import {
+  arrangePatternStep,
+  isDrum,
+  library,
+  makeTrack,
+  n,
+  uid,
+} from "./model";
 import { IconButton } from "./ui";
 export default function Sequencer({
   project,
@@ -168,7 +175,21 @@ export default function Sequencer({
                         if (note)
                           pat.notes = pat.notes.filter((n) => n.id !== note.id);
                         else {
-                          if (!arrangePatternStep(proj, targetTrack, pat, at, resolution, clip?.id)) { notify('No room for this step within the arranged clips. Move or extend a clip first (maximum 256 bars).'); return; }
+                          if (
+                            !arrangePatternStep(
+                              proj,
+                              targetTrack,
+                              pat,
+                              at,
+                              resolution,
+                              clip?.id,
+                            )
+                          ) {
+                            notify(
+                              "No room for this step within the arranged clips. Move or extend a clip first (maximum 256 bars).",
+                            );
+                            return;
+                          }
                           const no = n(
                             t.instrument === "808" ? 33 + project.key : 42,
                             at,

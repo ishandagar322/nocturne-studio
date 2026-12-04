@@ -109,10 +109,16 @@ function migrateIdentity(project: Project) {
   if (project.id) return;
   const signature = JSON.stringify(project);
   project.id = uid();
-  const recent = JSON.parse(localStorage.getItem('nocturne-recents') || '[]') as { project: Project }[];
+  const recent = JSON.parse(
+    localStorage.getItem("nocturne-recents") || "[]",
+  ) as { project: Project }[];
   let changed = false;
-  for (const entry of recent) if (!entry.project.id && JSON.stringify(entry.project) === signature) { entry.project.id = project.id; changed = true; }
-  if (changed) localStorage.setItem('nocturne-recents', JSON.stringify(recent));
+  for (const entry of recent)
+    if (!entry.project.id && JSON.stringify(entry.project) === signature) {
+      entry.project.id = project.id;
+      changed = true;
+    }
+  if (changed) localStorage.setItem("nocturne-recents", JSON.stringify(recent));
 }
 export async function projectFile(project: Project) {
   const audio: Record<string, string> = {};
@@ -192,24 +198,64 @@ export async function openProject(file: File) {
 // Backups contain our own PCM WAV format. Decode samples directly, because
 // decodeAudioData would resample to the decoding context's rate.
 function decodeBackupWav(bytes: ArrayBuffer) {
-  const view = new DataView(bytes), text = (offset: number, count: number) => String.fromCharCode(...new Uint8Array(bytes, offset, count));
-  if (bytes.byteLength < 44 || text(0, 4) !== 'RIFF' || text(8, 4) !== 'WAVE') throw new Error('Invalid backup WAV.');
-  let channels = 0, rate = 0, bits = 0, dataStart = 0, dataLength = 0;
+  const view = new DataView(bytes),
+    text = (offset: number, count: number) =>
+      String.fromCharCode(...new Uint8Array(bytes, offset, count));
+  if (bytes.byteLength < 44 || text(0, 4) !== "RIFF" || text(8, 4) !== "WAVE")
+    throw new Error("Invalid backup WAV.");
+  let channels = 0,
+    rate = 0,
+    bits = 0,
+    dataStart = 0,
+    dataLength = 0;
   for (let offset = 12; offset + 8 <= bytes.byteLength;) {
-    const size = view.getUint32(offset + 4, true), kind = text(offset, 4), start = offset + 8;
-    if (start + size > bytes.byteLength) throw new Error('Truncated backup WAV.');
-    if (kind === 'fmt ') { if (size < 16 || view.getUint16(start, true) !== 1) throw new Error('Backup WAV must contain PCM.'); channels = view.getUint16(start + 2, true); rate = view.getUint32(start + 4, true); bits = view.getUint16(start + 14, true); }
-    if (kind === 'data') { dataStart = start; dataLength = size; }
-    offset = start + size + size % 2;
+    const size = view.getUint32(offset + 4, true),
+      kind = text(offset, 4),
+      start = offset + 8;
+    if (start + size > bytes.byteLength)
+      throw new Error("Truncated backup WAV.");
+    if (kind === "fmt ") {
+      if (size < 16 || view.getUint16(start, true) !== 1)
+        throw new Error("Backup WAV must contain PCM.");
+      channels = view.getUint16(start + 2, true);
+      rate = view.getUint32(start + 4, true);
+      bits = view.getUint16(start + 14, true);
+    }
+    if (kind === "data") {
+      dataStart = start;
+      dataLength = size;
+    }
+    offset = start + size + (size % 2);
   }
-  if (channels < 1 || channels > 32 || rate < 8000 || rate > 192000 || ![16, 24, 32].includes(bits) || !dataLength || dataLength % (channels * bits / 8)) throw new Error('Invalid backup WAV format.');
-  const length = dataLength / (channels * bits / 8), buffer = new AudioBuffer({ numberOfChannels: channels, sampleRate: rate, length });
+  if (
+    channels < 1 ||
+    channels > 32 ||
+    rate < 8000 ||
+    rate > 192000 ||
+    ![16, 24, 32].includes(bits) ||
+    !dataLength ||
+    dataLength % ((channels * bits) / 8)
+  )
+    throw new Error("Invalid backup WAV format.");
+  const length = dataLength / ((channels * bits) / 8),
+    buffer = new AudioBuffer({
+      numberOfChannels: channels,
+      sampleRate: rate,
+      length,
+    });
   for (let channel = 0; channel < channels; channel++) {
     const dest = buffer.getChannelData(channel);
     for (let i = 0; i < length; i++) {
-      const offset = dataStart + (i * channels + channel) * bits / 8;
-      const sample = bits === 16 ? view.getInt16(offset, true) : bits === 32 ? view.getInt32(offset, true) : (view.getUint8(offset) | view.getUint8(offset + 1) << 8 | view.getInt8(offset + 2) << 16);
-      dest[i] = sample / (2 ** (bits - 1));
+      const offset = dataStart + ((i * channels + channel) * bits) / 8;
+      const sample =
+        bits === 16
+          ? view.getInt16(offset, true)
+          : bits === 32
+            ? view.getInt32(offset, true)
+            : view.getUint8(offset) |
+              (view.getUint8(offset + 1) << 8) |
+              (view.getInt8(offset + 2) << 16);
+      dest[i] = sample / 2 ** (bits - 1);
     }
   }
   return buffer;

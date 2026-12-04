@@ -418,7 +418,9 @@ export function useStudio() {
   }, [togglePlay, undo, redo, clipAction, save, selectedNote, edit, modal]);
   const load = (p: Project) => {
     if (recordingOwner.current || projectLoading.current) {
-      notify("Finish the current take or project load before changing projects.");
+      notify(
+        "Finish the current take or project load before changing projects.",
+      );
       return false;
     }
     stop();
@@ -432,18 +434,33 @@ export function useStudio() {
     setModal("");
     return true;
   };
-  const changeProject = async (readProject: () => Promise<Project | undefined>) => {
-    if (recordingOwner.current || projectLoading.current) { notify('Finish the current take or project load before opening a project.'); return false; }
+  const changeProject = async (
+    readProject: () => Promise<Project | undefined>,
+  ) => {
+    if (recordingOwner.current || projectLoading.current) {
+      notify(
+        "Finish the current take or project load before opening a project.",
+      );
+      return false;
+    }
     projectLoading.current = true;
-    try { const p = await readProject(); projectLoading.current = false; return p ? load(p) : false; }
-    finally { projectLoading.current = false; }
+    try {
+      const p = await readProject();
+      projectLoading.current = false;
+      return p ? load(p) : false;
+    } finally {
+      projectLoading.current = false;
+    }
   };
   const newProject = (index: number) => {
     if (load(createProject(index)))
       notify(`${templatesName(index)} is ready. Press Space to play.`);
   };
   const startRecording = async (device: string, countIn: boolean) => {
-    if (recordingOwner.current || projectLoading.current) { notify('Wait for the current take or project load to finish.'); return; }
+    if (recordingOwner.current || projectLoading.current) {
+      notify("Wait for the current take or project load to finish.");
+      return;
+    }
     recordingOwner.current = current.current;
     try {
       const media = await navigator.mediaDevices.getUserMedia({

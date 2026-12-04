@@ -811,7 +811,13 @@ export default function Studio() {
                 <button
                   key={i}
                   onClick={async () => {
-                    try { await s.changeProject(() => restoreProject(r.project)); } catch { notify('Could not recover this project. Try a downloaded backup.'); }
+                    try {
+                      await s.changeProject(() => restoreProject(r.project));
+                    } catch {
+                      notify(
+                        "Could not recover this project. Try a downloaded backup.",
+                      );
+                    }
                   }}
                 >
                   <Music2 size={20} />

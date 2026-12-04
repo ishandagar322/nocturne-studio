@@ -304,6 +304,23 @@ test("sampler and timeline share the transposed clip's source bounds", async ({
   expect(bounds).toEqual({ start: 0.5, end: 2, rate: 3 });
 });
 
+test("offline sampler notes share an oversized chop rather than multiplying PCM", async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { createProject, audioAssets, engine, n } = await import("/tests/harness.ts" as string),
+      raw = new AudioBuffer({ numberOfChannels: 2, length: 240 * 22050, sampleRate: 22050 }),
+      p = createProject(5), track = p.tracks[0], buffers = new Set<AudioBuffer>();
+    audioAssets.set("oversized-sampler", raw);
+    track.sample = { audio: "oversized-sampler", name: "Long", root: 60, start: 0, end: 240, reverse: false };
+    track.patterns[0].notes = Array.from({ length: 16 }, (_, i) => n(60, i / 4, 0.2, 0.5));
+    const source = engine.source;
+    let calls = 0;
+    engine.source = function(...args: Parameters<typeof source>) { calls++; buffers.add(args[1]); return source.apply(this, args); };
+    try { await engine.render(p, 0, 4, 22050); return { calls, copies: buffers.size }; }
+    finally { engine.source = source; }
+  });
+  expect(result).toEqual({ calls: 16, copies: 1 });
+});
+
 test("reversing a nonzero-offset arrangement chop plays only that chop backward", async ({
   page,
 }) => {

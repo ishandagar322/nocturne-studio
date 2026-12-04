@@ -749,6 +749,9 @@ export class AudioEngine {
           Math.max(0, time(to)),
         );
       }
+      // One immutable chop per track/pass, including regions too large for the LRU.
+      // Offline render schedules every note before any AudioBufferSource can finish.
+      let scheduledSample: AudioBuffer | undefined;
       for (const clip of track.clips) {
         if (clip.start >= to || clip.start + clip.length <= from) continue;
         if (clip.audio) {
@@ -829,7 +832,7 @@ export class AudioEngine {
               const dur =
                 Math.min(note.length, clip.start + clip.length - at) * spb;
               const sample = track.sample
-                ? samplerBuffer(ctx, track)
+                ? (scheduledSample ??= samplerBuffer(ctx, track))
                 : undefined;
               if (track.sample && !sample) continue;
               const rate = sample

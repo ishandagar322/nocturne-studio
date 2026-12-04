@@ -54,7 +54,9 @@ export default function Generator({
         const t = p.tracks.find((t) => t.id === track.id)!;
         const previousName = instrumentName(t.instrument);
         const nextName = instrumentName(instrument);
-        if (t.name === previousName) t.name = nextName;
+        // Audio imports use filenames, which may match a preset by coincidence.
+        if (t.name === previousName && !t.clips.some((c) => c.audio))
+          t.name = nextName;
         for (const c of t.clips)
           if (!c.audio && c.name === previousName) c.name = nextName;
         t.instrument = instrument;

@@ -6,6 +6,8 @@ const root = resolve("dist");
 const mime = {
   ".html": "text/html",
   ".js": "text/javascript",
+  ".mjs": "text/javascript",
+  ".wasm": "application/wasm",
   ".css": "text/css",
   ".svg": "image/svg+xml",
   ".png": "image/png",
@@ -39,7 +41,7 @@ createServer((request, response) => {
   response.setHeader(
     "Content-Type",
     (mime[extname(file)] || "application/octet-stream") +
-      ([".html", ".js", ".css"].includes(extname(file))
+      ([".html", ".js", ".mjs", ".css"].includes(extname(file))
         ? "; charset=utf-8"
         : ""),
   );

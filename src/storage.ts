@@ -1,6 +1,8 @@
 import { audioAssets, wav } from "./audio";
 import { uid, validateProject } from "./model";
 import type { Project } from "./model";
+export const PROJECT_FILE_LIMIT = 200_000_000;
+const sizeError = () => new Error('Project backups support up to 200 MB. Export audio stems and save a shorter session before creating a backup.');
 
 function db(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -102,6 +104,9 @@ export async function restoreProject(project?: Project) {
 }
 export async function projectFile(project: Project) {
   const audio: Record<string, string> = {};
+  const ids = new Set(project.tracks.flatMap(t => t.clips.flatMap(c => c.audio ? [c.audio] : [])));
+  const estimate = JSON.stringify(project).length + Array.from(ids).reduce((total, id) => { const b = audioAssets.get(id); return total + (b ? Math.ceil((44 + b.length * b.numberOfChannels * 3) / 3) * 4 + 200 : 0) }, 0);
+  if (estimate > PROJECT_FILE_LIMIT) throw sizeError();
   for (const t of project.tracks)
     for (const c of t.clips)
       if (c.audio && audioAssets.has(c.audio) && !audio[c.audio]) {
@@ -113,13 +118,14 @@ export async function projectFile(project: Project) {
           fr.readAsDataURL(blob);
         });
       }
-  return new Blob([JSON.stringify({ ...project, audio })], {
+  const result = new Blob([JSON.stringify({ ...project, audio })], {
     type: "application/json",
   });
+  if (result.size > PROJECT_FILE_LIMIT) throw sizeError();
+  return result;
 }
 export async function openProject(file: File) {
-  if (file.size > 200_000_000)
-    throw new Error("Project files must be smaller than 200 MB.");
+  if (file.size > PROJECT_FILE_LIMIT) throw sizeError();
   const value = JSON.parse(await file.text());
   if (!validateProject(value))
     throw new Error("This is not a valid Nocturne project.");

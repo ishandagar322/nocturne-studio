@@ -7,3 +7,4 @@ export * from "../src/export";
 export * from "../src/pitch";
 export * from "../src/generate";
 export * from "../src/vocals";
+export * from "../src/tuning";

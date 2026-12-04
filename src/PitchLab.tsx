@@ -1,8 +1,10 @@
-import { useMemo, useState } from "react";
-import { AudioLines, ScanLine, WandSparkles } from "lucide-react";
-import { audioAssets } from "./audio";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AudioLines, Play, ScanLine, Square, WandSparkles } from "lucide-react";
+import { audioAssets, engine } from "./audio";
 import type { EditorProps } from "./editor-types";
-import { detectPitch, transformAudio } from "./pitch";
+import { detectPitch } from "./pitch";
+import { correctVocal, renderPitch } from "./tuning";
+import type { TuningMode } from "./tuning";
 import { makeTrack, noteName, uid } from "./model";
 import { Slider, Waveform } from "./ui";
 import { vocalRegion } from "./vocals";
@@ -13,11 +15,17 @@ export default function PitchLab({
   edit,
   notify,
 }: EditorProps) {
-  const [strength, setStrength] = useState(0.85),
+  const [mode, setMode] = useState<TuningMode>("natural"),
+    [strength, setStrength] = useState(0.9),
+    [retuneMs, setRetuneMs] = useState(80),
     [transpose, setTranspose] = useState(0),
     [harmony, setHarmony] = useState(7),
     [busy, setBusy] = useState(false),
-    [analyzed, setAnalyzed] = useState(false);
+    [analyzed, setAnalyzed] = useState(false),
+    [audition, setAudition] = useState("");
+  const playback = useRef<AudioBufferSourceNode | null>(null),
+    generation = useRef(0),
+    prepared = useRef<AudioBuffer | null>(null);
   const source = clip?.audio ? audioAssets.get(clip.audio) : undefined;
   const buffer = useMemo(
     () => (source && clip ? vocalRegion(source, clip, project.bpm) : undefined),
@@ -27,6 +35,15 @@ export default function PitchLab({
     () => (buffer && analyzed ? detectPitch(buffer) : []),
     [buffer, analyzed],
   );
+  useEffect(() => {
+    const invalidate = () => {
+      generation.current++;
+      prepared.current = null;
+      playback.current?.stop();
+    };
+    invalidate();
+    return invalidate;
+  }, [buffer, mode, strength, retuneMs, transpose, project.key, project.scale]);
   const min = frames.length
       ? Math.floor(Math.min(...frames.map((f) => f.midi))) - 2
       : 48,
@@ -50,21 +67,78 @@ export default function PitchLab({
         </span>
       </div>
     );
+  const options = {
+    mode,
+    strength,
+    retuneMs,
+    transpose,
+    key: project.key,
+    scale: project.scale,
+  };
+  const prepare = async () => {
+    if (!prepared.current) {
+      const token = generation.current;
+      await new Promise((r) => setTimeout(r, 30));
+      const result = await correctVocal(buffer, options);
+      if (generation.current !== token)
+        throw new Error("Phrase or settings changed. Preview again.");
+      prepared.current = result;
+    }
+    return prepared.current;
+  };
+  const preview = async (kind: "original" | "tuned") => {
+    playback.current?.stop();
+    playback.current = null;
+    if (audition === kind) {
+      setAudition("");
+      return;
+    }
+    setAudition("");
+    setBusy(true);
+    const token = generation.current;
+    try {
+      const audio = kind === "original" ? buffer : await prepare(),
+        ctx = await engine.init();
+      if (generation.current !== token) return;
+      engine.stop();
+      const source = ctx.createBufferSource();
+      source.buffer = audio;
+      source.connect(ctx.destination);
+      source.onended = () => {
+        source.disconnect();
+        if (playback.current === source) {
+          playback.current = null;
+          setAudition("");
+        }
+      };
+      playback.current = source;
+      setAudition(kind);
+      source.start();
+    } catch (error) {
+      notify(
+        error instanceof Error
+          ? error.message
+          : "Could not preview this phrase.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
   const addLayer = async (kind: "double" | "harmony") => {
     if (project.tracks.length >= 128) {
       notify("This project has reached the 128-track limit.");
       return;
     }
     setBusy(true);
+    const token = generation.current;
     await new Promise((r) => setTimeout(r, 30));
     try {
-      const result = transformAudio(
-          buffer,
-          1,
-          kind === "double" ? -0.12 : harmony,
-        ),
+      const result = await renderPitch(buffer, [
+          { time: 0, shift: kind === "double" ? -0.12 : harmony, voiced: 1 },
+        ]),
         id = uid(),
         layer = makeTrack("grand", project.tracks.length);
+      if (generation.current !== token) throw new Error("Phrase changed.");
       audioAssets.set(id, result);
       layer.name = `${track.name} · ${kind === "double" ? "Double" : `Harmony ${harmony > 0 ? "+" : ""}${harmony} st`}`;
       layer.volume = track.volume * 0.65;
@@ -165,9 +239,41 @@ export default function PitchLab({
           Pitch lab <span>MONOPHONIC</span>
         </h3>
         <p>
-          Real pitch analysis & granular retuning. Best with a clean,
-          single-note vocal or instrument.
+          Keep the singer’s character, or snap the melody into tune. Best with a
+          clean solo vocal, without backing music in the recording.
         </p>
+        <span className="tuning-target">
+          Tune to {noteName(60 + project.key).replace(/\d+$/, "")}{" "}
+          {project.scale} · project key
+        </span>
+        <div
+          className="tuning-modes"
+          role="group"
+          aria-label="Correction style"
+        >
+          <button
+            aria-pressed={mode === "natural"}
+            disabled={busy}
+            onClick={() => {
+              setMode("natural");
+              setStrength(0.9);
+              setRetuneMs(80);
+            }}
+          >
+            Natural <small>Keep vibrato & expression</small>
+          </button>
+          <button
+            aria-pressed={mode === "hard"}
+            disabled={busy}
+            onClick={() => {
+              setMode("hard");
+              setStrength(1);
+              setRetuneMs(5);
+            }}
+          >
+            Hard tune <small>Fast, locked-in notes</small>
+          </button>
+        </div>
         <button
           className="secondary-button"
           disabled={busy}
@@ -185,6 +291,15 @@ export default function PitchLab({
           onChange={setStrength}
         />
         <Slider
+          label="Retune speed"
+          value={retuneMs}
+          min={5}
+          max={200}
+          step={5}
+          display={`${retuneMs} ms`}
+          onChange={setRetuneMs}
+        />
+        <Slider
           label="Transpose"
           value={transpose}
           min={-12}
@@ -193,6 +308,28 @@ export default function PitchLab({
           display={`${transpose > 0 ? "+" : ""}${transpose} st`}
           onChange={setTranspose}
         />
+        <div className="tuning-preview">
+          <button
+            className="secondary-button"
+            disabled={busy}
+            onClick={() => void preview("original")}
+          >
+            {audition === "original" ? (
+              <Square size={12} />
+            ) : (
+              <Play size={12} />
+            )}{" "}
+            Original
+          </button>
+          <button
+            className="secondary-button"
+            disabled={busy}
+            onClick={() => void preview("tuned")}
+          >
+            {audition === "tuned" ? <Square size={12} /> : <Play size={12} />}{" "}
+            {busy ? "Processing…" : "Preview tuned"}
+          </button>
+        </div>
         <button
           className="primary-button"
           disabled={busy}
@@ -200,16 +337,8 @@ export default function PitchLab({
             setBusy(true);
             await new Promise((r) => setTimeout(r, 30));
             try {
-              const detected = detectPitch(buffer),
-                result = transformAudio(
-                  buffer,
-                  1,
-                  transpose,
-                  detected,
-                  project.key,
-                  project.scale,
-                  strength,
-                ),
+              playback.current?.stop();
+              const result = await prepare(),
                 id = uid();
               audioAssets.set(id, result);
               edit((p) => {
@@ -217,7 +346,7 @@ export default function PitchLab({
                   .find((t) => t.id === track.id)!
                   .clips.find((c) => c.id === clip.id)!;
                 c.audio = id;
-                c.name += " · retuned";
+                c.name += mode === "natural" ? " · natural" : " · hard tune";
                 c.pitch = 0;
                 c.speed = 1;
                 c.offset = 0;
@@ -227,8 +356,12 @@ export default function PitchLab({
               notify(
                 "Retuning applied to a new audio copy. Undo restores the original.",
               );
-            } catch {
-              notify("Could not retune this phrase. Try a shorter clip.");
+            } catch (error) {
+              notify(
+                error instanceof Error
+                  ? error.message
+                  : "Could not retune this phrase. Try a shorter clip.",
+              );
             } finally {
               setBusy(false);
             }
@@ -238,8 +371,8 @@ export default function PitchLab({
           {busy ? "Retuning…" : "Apply retuning"}
         </button>
         <small>
-          Original audio is preserved. Granular processing can introduce
-          texture; not formant-preserving.
+          Formant-preserving processing, entirely on your device. Preview is the
+          solo phrase; Apply creates a new copy. Undo restores the original.
         </small>
         <div className="vocal-layer-tools">
           <button

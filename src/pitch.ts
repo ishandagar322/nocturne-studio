@@ -1,52 +1,81 @@
 import { nearestScale } from "./audio";
 export type PitchFrame = { time: number; midi: number; confidence: number };
 export function detectPitch(buffer: AudioBuffer): PitchFrame[] {
-  const data = buffer.getChannelData(0),
-    sr = buffer.sampleRate,
-    frames: PitchFrame[] = [],
-    size = 2048,
-    hop = Math.round(sr * 0.09);
-  for (let offset = 0; offset + size < data.length; offset += hop) {
-    let energy = 0;
-    for (let i = 0; i < size; i += 2) energy += data[offset + i] ** 2;
-    if (energy / (size / 2) < 0.00015) continue;
-    let best = 0,
-      bestLag = 0;
-    const scores = new Float64Array(size / 2 + 1);
-    for (
-      let lag = Math.floor(sr / 1100);
-      lag < Math.min(size / 2, sr / 70);
-      lag++
-    ) {
-      let diff = 0,
-        total = 0;
-      for (let i = 0; i < size - lag; i += 4) {
-        diff += (data[offset + i] - data[offset + i + lag]) ** 2;
-        total += data[offset + i] ** 2 + data[offset + i + lag] ** 2;
+  // YIN cumulative-normalized difference, with 10 ms tracking. Downsample
+  // before analysis, but never downsample the audio used for the actual render.
+  const factor = Math.max(1, Math.floor(buffer.sampleRate / 16000)),
+    sr = buffer.sampleRate / factor,
+    data = Array.from({ length: buffer.numberOfChannels }, (_, ch) => {
+      const source = buffer.getChannelData(ch),
+        out = new Float32Array(Math.floor(buffer.length / factor));
+      for (let i = 0; i < out.length; i++) {
+        let value = 0;
+        for (let j = 0; j < factor; j++) value += source[i * factor + j];
+        out[i] = value / factor;
       }
-      const confidence = 1 - diff / (total + 1e-9);
-      scores[lag] = confidence;
-      // Find the first full autocorrelation peak, not its rising shoulder.
-      if (best > 0.85 && confidence < best && lag > bestLag) break;
-      if (confidence > best) {
-        best = confidence;
-        bestLag = lag;
+      return out;
+    }),
+    frames: PitchFrame[] = [],
+    size = Math.ceil(sr * 0.046),
+    hop = Math.round(sr * 0.01),
+    minLag = Math.max(2, Math.floor(sr / 1100)),
+    maxLag = Math.ceil(sr / 65),
+    window = size - maxLag,
+    scores = new Float64Array(maxLag + 1);
+  for (let offset = 0; offset + size <= data[0].length; offset += hop) {
+    let energy = 0,
+      source = data[0];
+    // Don't average stereo: opposite-polarity or right-only vocals must work.
+    for (const channel of data) {
+      let level = 0;
+      for (let i = 0; i < size; i += 2) level += channel[offset + i] ** 2;
+      if (level > energy) {
+        energy = level;
+        source = channel;
       }
     }
-    const left = scores[bestLag - 1],
-      right = scores[bestLag + 1],
-      denominator = left - 2 * best + right;
-    const refinedLag =
-      bestLag +
-      (Number.isFinite(denominator) && Math.abs(denominator) > 1e-9
-        ? Math.max(-0.5, Math.min(0.5, (0.5 * (left - right)) / denominator))
-        : 0);
-    if (best > 0.7)
-      frames.push({
-        time: offset / sr,
-        midi: 69 + 12 * Math.log2(sr / refinedLag / 440),
-        confidence: best,
-      });
+    if (energy / (size / 2) < 0.000016) continue;
+    let sum = 0;
+    scores[0] = 1;
+    for (let lag = 1; lag <= maxLag; lag++) {
+      let difference = 0;
+      for (let i = 0; i < window; i += 2) {
+        const d = source[offset + i] - source[offset + i + lag];
+        difference += d * d;
+      }
+      sum += difference;
+      scores[lag] = sum > 0 ? (difference * lag) / sum : 1;
+    }
+    let lag = minLag;
+    while (lag < maxLag && scores[lag] > 0.15) lag++;
+    if (lag === maxLag) continue;
+    while (lag + 1 < maxLag && scores[lag + 1] < scores[lag]) lag++;
+    const a = scores[lag - 1],
+      b = scores[lag],
+      c = scores[lag + 1],
+      denominator = a - 2 * b + c,
+      refined =
+        lag +
+        (Math.abs(denominator) > 1e-9
+          ? Math.max(-0.5, Math.min(0.5, (0.5 * (a - c)) / denominator))
+          : 0);
+    frames.push({
+      time: (offset + size / 2) / sr,
+      midi: 69 + 12 * Math.log2(sr / refined / 440),
+      confidence: 1 - b,
+    });
+  }
+  // Suppress isolated octave mistakes, not genuine note changes or vibrato.
+  for (let i = 1; i + 1 < frames.length; i++) {
+    const a = frames[i - 1],
+      b = frames[i],
+      c = frames[i + 1];
+    if (
+      c.time - a.time < 0.025 &&
+      Math.abs(a.midi - c.midi) < 1 &&
+      Math.abs(b.midi - a.midi) > 8
+    )
+      b.midi = (a.midi + c.midi) / 2;
   }
   return frames;
 }

@@ -1,8 +1,23 @@
 import { uid } from "./model";
-import type { Clip, Track } from "./model";
+import type { Clip, Track, Project } from "./model";
 import { transformAudio } from "./pitch";
 
 export const clipRate = (clip: Clip) => clip.speed * 2 ** (clip.pitch / 12);
+
+export function recordingMix(
+  project: Project,
+  targetId: string,
+  bpm = project.bpm,
+): Project {
+  return {
+    ...project,
+    bpm,
+    loop: false,
+    tracks: project.tracks.map((t) =>
+      t.id === targetId ? { ...t, mute: true, solo: false } : t,
+    ),
+  };
+}
 
 // Offsets are source beats; lengths and placement are arrangement beats.
 export function sliceAudioClip(clip: Clip, start: number, end: number): Clip {

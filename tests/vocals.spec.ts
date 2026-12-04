@@ -149,6 +149,37 @@ test("stretching a trimmed phrase changes duration without baking tape pitch", a
   expect(result.pitch).toBeCloseTo(57, 0);
 });
 
+test("recording playback overrides survive mix rebuilds without mutating the project", async ({
+  page,
+}) => {
+  const result = await page.evaluate(async () => {
+    const { createProject, recordingMix } = await import(
+      "/tests/harness.ts" as string
+    );
+    const p = createProject(0),
+      target = p.tracks[0];
+    target.mute = false;
+    target.solo = true;
+    p.loop = true;
+    const initial = recordingMix(p, target.id, 140);
+    p.tracks[1].bus = 2;
+    p.bpm = 90;
+    const rebuilt = recordingMix(p, target.id, 140);
+    return {
+      initial: initial.tracks[0],
+      rebuilt: rebuilt.tracks[0],
+      loop: rebuilt.loop,
+      bpm: rebuilt.bpm,
+      original: p.tracks[0],
+    };
+  });
+  expect(result.initial).toMatchObject({ mute: true, solo: false });
+  expect(result.rebuilt).toMatchObject({ mute: true, solo: false });
+  expect(result.original).toMatchObject({ mute: false, solo: true });
+  expect(result.loop).toBe(false);
+  expect(result.bpm).toBe(140);
+});
+
 test("archived vocal takes survive portable backup and local recovery without playing together", async ({
   page,
 }) => {

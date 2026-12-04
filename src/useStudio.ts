@@ -10,7 +10,7 @@ import { createProject, instrumentName, makeTrack, uid } from "./model";
 import type { Clip, Project, Sound } from "./model";
 import { projectFile, restoreProject, saveProject } from "./storage";
 import { useToast } from "./useToast";
-import { clipRate, compTake } from "./vocals";
+import { clipRate, compTake, recordingMix } from "./vocals";
 
 export function useStudio() {
   const [project, setProject] = useState<Project>(() => createProject(0)),
@@ -35,6 +35,7 @@ export function useStudio() {
     graphKey = useRef(""),
     micStart = useRef(0);
   const recordingOwner = useRef<Project | null>(null);
+  const recordingTarget = useRef("");
   const projectLoading = useRef(false);
   const { toast, notify } = useToast();
   useLayoutEffect(() => {
@@ -172,16 +173,23 @@ export function useStudio() {
     return () => clearTimeout(timer);
   }, [project, ready]);
   useEffect(() => {
+    const playback = recordingOwner.current
+      ? recordingMix(
+          project,
+          recordingTarget.current,
+          recordingOwner.current.bpm,
+        )
+      : project;
     const key = JSON.stringify([
-      project.bpm,
-      project.loopStart,
-      project.loopEnd,
-      project.tracks.map((t) => t.id),
+      playback.bpm,
+      playback.loopStart,
+      playback.loopEnd,
+      playback.tracks.map((t) => t.id),
     ]);
     if (graphKey.current && graphKey.current !== key && engine.playing) {
       const pos = engine.position();
-      void engine.play(project, pos);
-    } else engine.sync(project);
+      void engine.play(playback, pos);
+    } else engine.sync(playback);
     graphKey.current = key;
   }, [project]);
   useEffect(() => {
@@ -481,6 +489,7 @@ export function useStudio() {
       return;
     }
     recordingOwner.current = current.current;
+    recordingTarget.current = targetId;
     const owner = current.current,
       bpm = owner.bpm,
       start = beat.current,
@@ -559,7 +568,12 @@ export function useStudio() {
                 tr.name = `Vocals ${p.tracks.filter((x) => x.takes).length + 1}`;
                 tr.clips = [];
                 tr.effects = [
-                  { id: uid(), type: "Compressor", amount: 0.35, enabled: true },
+                  {
+                    id: uid(),
+                    type: "Compressor",
+                    amount: 0.35,
+                    enabled: true,
+                  },
                 ];
               }
               p.tracks.push(tr);
@@ -592,13 +606,7 @@ export function useStudio() {
       micStart.current = Date.now();
       setRecordSeconds(0);
       setRecording(true);
-      const recordingProject = {
-        ...current.current,
-        loop: false,
-        tracks: current.current.tracks.map((t) =>
-          t.id === targetId ? { ...t, mute: true, solo: false } : t,
-        ),
-      };
+      const recordingProject = recordingMix(current.current, targetId, bpm);
       await engine.play(recordingProject, start);
       setPlaying(true);
     } catch (error) {

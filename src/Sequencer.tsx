@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Play, Plus, Shuffle } from "lucide-react";
 import type { EditorProps } from "./editor-types";
 import { engine } from "./audio";
@@ -284,6 +284,7 @@ export default function Sequencer({
           <label>
             Velocity{" "}
             <StepNumber
+              key={`${selected.id}-velocity-${selected.velocity}`}
               aria-label="Step velocity"
               min={1}
               max={100}
@@ -299,6 +300,7 @@ export default function Sequencer({
           <label>
             Chance{" "}
             <StepNumber
+              key={`${selected.id}-chance-${selected.probability}`}
               aria-label="Step probability"
               min={0}
               max={100}
@@ -316,6 +318,7 @@ export default function Sequencer({
               <label>
                 Pitch{" "}
                 <StepNumber
+                  key={`${selected.id}-pitch-${selected.pitch}`}
                   aria-label="Step pitch"
                   min={12}
                   max={96}
@@ -330,6 +333,7 @@ export default function Sequencer({
               <label>
                 Beats{" "}
                 <StepNumber
+                  key={`${selected.id}-length-${selected.length}`}
                   aria-label="Step length"
                   min={0.125}
                   max={16}
@@ -412,9 +416,6 @@ function StepNumber({
   "aria-label": string;
 }) {
   const [draft, setDraft] = useState(String(value));
-  useEffect(() => {
-    setDraft(String(value));
-  }, [value]);
   return (
     <input
       aria-label={label}

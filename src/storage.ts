@@ -33,7 +33,7 @@ async function read<T>(store: string, key: string): Promise<T | undefined> {
   });
 }
 export async function saveProject(project: Project) {
-  project.id ||= uid();
+  migrateIdentity(project);
   const d = await db();
   const ids = new Set(
     project.tracks.flatMap((t) =>
@@ -81,7 +81,7 @@ export async function saveProject(project: Project) {
 export async function restoreProject(project?: Project) {
   const p = project || (await read<Project>("projects", "autosave"));
   if (!p || !validateProject(p)) return undefined;
-  p.id ||= uid();
+  migrateIdentity(p);
   const ids = new Set(
     p.tracks.flatMap((t) => t.clips.flatMap((c) => (c.audio ? [c.audio] : []))),
   );
@@ -104,6 +104,15 @@ export async function restoreProject(project?: Project) {
     }
   }
   return p;
+}
+function migrateIdentity(project: Project) {
+  if (project.id) return;
+  const signature = JSON.stringify(project);
+  project.id = uid();
+  const recent = JSON.parse(localStorage.getItem('nocturne-recents') || '[]') as { project: Project }[];
+  let changed = false;
+  for (const entry of recent) if (!entry.project.id && JSON.stringify(entry.project) === signature) { entry.project.id = project.id; changed = true; }
+  if (changed) localStorage.setItem('nocturne-recents', JSON.stringify(recent));
 }
 export async function projectFile(project: Project) {
   const audio: Record<string, string> = {};

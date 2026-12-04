@@ -113,12 +113,22 @@ export function stretchVocalRegion(
   clip: Clip,
   bpm: number,
 ) {
-  // Read source-speed material first. Resampling at tape speed here would bake
-  // its pitch shift into the supposedly pitch-independent stretch.
+  // Freeze playback's source window before clearing tape rate or transpose.
+  // Read at native speed so the stretch removes tape pitch, not source bounds.
+  const { start, end, rate } = audioClipRegion(clip, bpm, buffer.duration),
+    spb = 60 / bpm;
+  if (end <= start) return vocalRegion(buffer, clip, bpm);
   const source = vocalRegion(
     buffer,
-    { ...clip, length: clip.length * clip.speed, speed: 1, pitch: 0 },
+    {
+      ...clip,
+      offset: start / spb,
+      sourceEnd: end / spb,
+      length: (end - start) / spb,
+      speed: 1,
+      pitch: 0,
+    },
     bpm,
   );
-  return transformAudio(source, clip.speed, clip.pitch);
+  return transformAudio(source, rate, clip.pitch);
 }

@@ -409,3 +409,54 @@ test("comping over a reversed clip's silent tail keeps recovery valid and the re
   expect(result.valid).toBe(true);
   expect(result.peak).toBe(0);
 });
+
+for (const pitch of [-12, 12]) {
+  for (const bounded of [false, true]) {
+    test(`stretch preserves a reversed chop at pitch ${pitch}, bounded ${bounded}`, async ({
+      page,
+    }) => {
+      const result = await page.evaluate(
+        async ({ pitch, bounded }) => {
+          const { createProject, audioClipRegion, stretchVocalRegion } =
+            await import("/tests/harness.ts" as string);
+          const clip = {
+            ...createProject(5).tracks[0].clips[0],
+            audio: "source",
+            offset: 2,
+            length: 2,
+            speed: 1,
+            pitch,
+            reverse: true,
+            ...(bounded ? { sourceEnd: 2.5 } : {}),
+          };
+          const buffer = new AudioBuffer({
+            length: 44100 * 4,
+            sampleRate: 44100,
+            numberOfChannels: 1,
+          });
+          const { start, end, rate } = audioClipRegion(
+            clip,
+            120,
+            buffer.duration,
+          );
+          buffer.getChannelData(0).fill(0.8);
+          buffer.getChannelData(0).fill(0.2, start * 44100, end * 44100);
+          const output = stretchVocalRegion(buffer, clip, 120);
+          return {
+            expectedDuration: (end - start) / rate,
+            duration: output.duration,
+            peak: output
+              .getChannelData(0)
+              .reduce(
+                (max: number, v: number) => Math.max(max, Math.abs(v)),
+                0,
+              ),
+          };
+        },
+        { pitch, bounded },
+      );
+      expect(result.duration).toBeCloseTo(result.expectedDuration, 4);
+      expect(result.peak).toBeCloseTo(0.2, 5);
+    });
+  }
+}

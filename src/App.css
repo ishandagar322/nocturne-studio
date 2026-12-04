@@ -2,6 +2,7 @@
   width: 100%;
   height: 15px;
 }
+.inspector-close { display: none; }
 @media (max-width: 760px) {
   .track-header,
   .track-ruler-label {
@@ -3250,6 +3251,8 @@
   .inspector-wrapper {
     display: none;
   }
+  .inspector-wrapper.open { display: block; position: fixed; top: 125px; right: 0; bottom: 30px; width: 246px; z-index: 60; background: var(--surface); border-left: 1px solid var(--border); box-shadow: -12px 0 25px #0005; }
+  .inspector-close { display: block; position: absolute; z-index: 2; right: 8px; top: 8px; font-size: 22px; }
   .main-workspace,
   .main-workspace.hide-inspector {
     grid-template-columns: 215px minmax(0, 1fr) 0 !important;
@@ -3263,7 +3266,7 @@
     padding: 0 15px;
   }
   .transport-right > .icon-button:last-child {
-    display: none;
+    display: inline-flex;
   }
   .transport-buttons {
     min-width: 195px;

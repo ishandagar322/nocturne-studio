@@ -48,6 +48,10 @@ export function useStudio() {
     const old = current.current,
       next = structuredClone(old);
     fn(next);
+    if (recordingOwner.current && next.bpm !== recordingOwner.current.bpm) {
+      next.bpm = recordingOwner.current.bpm;
+      notify("Finish the take before changing tempo.");
+    }
     if (historical) {
       history.current.push(old);
       if (history.current.length > 70) history.current.shift();
@@ -56,7 +60,7 @@ export function useStudio() {
     current.current = next;
     setProject(next);
     setSaved("Saving…");
-  }, []);
+  }, [notify]);
   const track =
       project.tracks.find((t) => t.id === selectedTrack) || project.tracks[0],
     clip = track?.clips.find((c) => c.id === selectedClip) || track?.clips[0],

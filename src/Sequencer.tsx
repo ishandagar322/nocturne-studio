@@ -233,6 +233,7 @@ export default function Sequencer({
               const t = p.tracks.find((x) => x.id === track.id)!;
               t.patterns.push({
                 ...structuredClone(pattern),
+                notes: pattern.notes.map(note => ({ ...note, id: uid() })),
                 id,
                 name: `${pattern.name} copy`,
               });

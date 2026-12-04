@@ -553,7 +553,6 @@ export function useStudio() {
             ),
             t = target || makeTrack("grand", current.current.tracks.length),
             take: Clip = {
-              ...t.clips[0],
               id: uid(),
               name: `Take ${(t.takes?.length || 0) + 1}`,
               pattern: t.patterns[0].id,

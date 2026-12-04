@@ -552,12 +552,16 @@ export function useStudio() {
           edit((p) => {
             let tr = p.tracks.find((x) => x.id === t.id);
             if (!tr) {
-              tr = t;
-              tr.name = `Vocals ${p.tracks.filter((x) => x.takes).length + 1}`;
-              tr.clips = [];
-              tr.effects = [
-                { id: uid(), type: "Compressor", amount: 0.35, enabled: true },
-              ];
+              // A deleted destination still belongs to history. Never mutate
+              // its captured object when bringing it back with the new take.
+              tr = structuredClone(t);
+              if (!target) {
+                tr.name = `Vocals ${p.tracks.filter((x) => x.takes).length + 1}`;
+                tr.clips = [];
+                tr.effects = [
+                  { id: uid(), type: "Compressor", amount: 0.35, enabled: true },
+                ];
+              }
               p.tracks.push(tr);
             }
             tr.takes ||= structuredClone(tr.clips.filter((c) => c.audio));

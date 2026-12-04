@@ -83,7 +83,9 @@ export default function Studio() {
     } = s;
   const [menu, setMenu] = useState(false),
     [showLibrary, setShowLibrary] = useState(true),
-    [showInspector, setShowInspector] = useState(() => window.innerWidth > 1050),
+    [showInspector, setShowInspector] = useState(
+      () => window.innerWidth > 1050,
+    ),
     [automation, setAutomation] = useState(false),
     [panelHeight, setPanelHeight] = useState(325),
     [intro, setIntro] = useState(
@@ -631,8 +633,16 @@ export default function Studio() {
             )}
           </section>
         </div>
-        <div className={`inspector-wrapper ${showInspector ? 'open' : ''}`}>
-          {showInspector && <button className="inspector-close" aria-label="Close inspector" onClick={() => setShowInspector(false)}>×</button>}
+        <div className={`inspector-wrapper ${showInspector ? "open" : ""}`}>
+          {showInspector && (
+            <button
+              className="inspector-close"
+              aria-label="Close inspector"
+              onClick={() => setShowInspector(false)}
+            >
+              ×
+            </button>
+          )}
           {showInspector && track && (
             <Inspector
               project={project}
@@ -695,8 +705,8 @@ export default function Studio() {
           const file = e.target.files?.[0];
           if (file)
             try {
-              s.load(await openProject(file));
-              notify("Project opened with all included audio.");
+              if (s.load(await openProject(file)))
+                notify("Project opened with all included audio.");
             } catch (error) {
               notify(
                 error instanceof Error

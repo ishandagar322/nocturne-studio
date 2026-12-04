@@ -46,6 +46,8 @@ Not implemented: advanced take-lane comping/alignment, formant control, transpar
 
 ## Architecture and deployment
 
+Portable project backups are limited to 200 MB. Oversized sessions are refused before download; export stems and shorten the session before creating a backup.
+
 `model.ts` defines serializable projects; `audio.ts` owns synthesis, scheduling, playback/offline graphs, and WAV serialization; `storage.ts` stores projects/audio; `useStudio.ts` owns editing/history/recording. Workspaces are separate React components. Pitch, MIDI, generation, and MP3/ZIP export are independent modules.
 
 Audio stays on the device. The deployed app is organization-visible behind the Devin Apps authenticated proxy and depends on its managing session; archiving/ending that session takes it offline. See THIRD_PARTY_NOTICES.md for licenses and sound provenance.

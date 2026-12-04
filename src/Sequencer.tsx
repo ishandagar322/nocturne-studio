@@ -159,8 +159,12 @@ export default function Sequencer({
                     }}
                     onClick={() => {
                       edit((proj) => {
-                        const targetTrack = proj.tracks.find(x => x.id === t.id)!;
-                        const pat = targetTrack.patterns.find((x) => x.id === p.id)!;
+                        const targetTrack = proj.tracks.find(
+                          (x) => x.id === t.id,
+                        )!;
+                        const pat = targetTrack.patterns.find(
+                          (x) => x.id === p.id,
+                        )!;
                         pat.length = Math.max(
                           pat.length,
                           (page + 1) * steps * resolution,
@@ -175,8 +179,31 @@ export default function Sequencer({
                             0.8,
                           );
                           pat.notes.push(no);
-                          for (const c of targetTrack.clips) if (!c.audio && c.pattern === pat.id) c.length = Math.max(c.length, at + resolution - c.offset);
-                          proj.bars = Math.max(proj.bars, Math.ceil(Math.max(...targetTrack.clips.map(c => c.start + c.length)) / proj.beatsPerBar));
+                          const arranged =
+                            targetTrack.clips.find(
+                              (c) =>
+                                c.id === clip?.id &&
+                                !c.audio &&
+                                c.pattern === pat.id,
+                            ) ||
+                            targetTrack.clips.find(
+                              (c) => !c.audio && c.pattern === pat.id,
+                            );
+                          if (arranged)
+                            arranged.length = Math.max(
+                              arranged.length,
+                              at + resolution - arranged.offset,
+                            );
+                          proj.bars = Math.max(
+                            proj.bars,
+                            Math.ceil(
+                              Math.max(
+                                ...targetTrack.clips.map(
+                                  (c) => c.start + c.length,
+                                ),
+                              ) / proj.beatsPerBar,
+                            ),
+                          );
                           setSelectedNote(no.id);
                         }
                       });
@@ -234,7 +261,7 @@ export default function Sequencer({
               const t = p.tracks.find((x) => x.id === track.id)!;
               t.patterns.push({
                 ...structuredClone(pattern),
-                notes: pattern.notes.map(note => ({ ...note, id: uid() })),
+                notes: pattern.notes.map((note) => ({ ...note, id: uid() })),
                 id,
                 name: `${pattern.name} copy`,
               });

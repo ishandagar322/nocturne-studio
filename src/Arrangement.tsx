@@ -415,17 +415,42 @@ export default function Arrangement({
                         />
                       ) : (
                         <div className="clip-midi">
-                          {pat?.notes.slice(0, 100).map((no) => (
-                            <i
-                              key={no.id}
-                              style={{
-                                left: `${(no.start / pat.length) * 100}%`,
-                                width: `${Math.max(1, (no.length / pat.length) * 100)}%`,
-                                top: `${(1 - (no.pitch - lo) / (hi - lo || 1)) * 75}%`,
-                                height: isFinite(hi) ? 2.2 : 2,
-                              }}
-                            />
-                          ))}
+                          {pat &&
+                            Array.from(
+                              {
+                                length: Math.min(
+                                  32,
+                                  Math.ceil(
+                                    (clip.offset + clip.length) / pat.length,
+                                  ),
+                                ),
+                              },
+                              (_, repeat) =>
+                                pat.notes.map((no) => ({
+                                  ...no,
+                                  start:
+                                    no.start +
+                                    repeat * pat.length -
+                                    clip.offset,
+                                  id: `${repeat}-${no.id}`,
+                                })),
+                            )
+                              .flat()
+                              .filter(
+                                (no) => no.start >= 0 && no.start < clip.length,
+                              )
+                              .slice(0, 200)
+                              .map((no) => (
+                                <i
+                                  key={no.id}
+                                  style={{
+                                    left: `${(no.start / clip.length) * 100}%`,
+                                    width: `${Math.max(1, (Math.min(no.length, clip.length - no.start) / clip.length) * 100)}%`,
+                                    top: `${(1 - (no.pitch - lo) / (hi - lo || 1)) * 75}%`,
+                                    height: isFinite(hi) ? 2.2 : 2,
+                                  }}
+                                />
+                              ))}
                         </div>
                       )}
                       <div

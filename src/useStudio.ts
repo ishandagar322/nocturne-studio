@@ -69,6 +69,10 @@ export function useStudio() {
     }
   };
   const undo = useCallback(() => {
+    if (recordingOwner.current) {
+      notify("Finish the current take before using history.");
+      return;
+    }
     const old = history.current.pop();
     if (old) {
       future.current.push(current.current);
@@ -78,6 +82,10 @@ export function useStudio() {
     }
   }, [notify]);
   const redo = useCallback(() => {
+    if (recordingOwner.current) {
+      notify("Finish the current take before using history.");
+      return;
+    }
     const next = future.current.pop();
     if (next) {
       history.current.push(current.current);
@@ -359,8 +367,12 @@ export function useStudio() {
       );
       setSaved("Saved locally");
       notify("Project saved with its audio. Keep this file as your backup.");
-    } catch {
-      notify("Could not save the project. Check available browser storage.");
+    } catch (error) {
+      notify(
+        error instanceof Error
+          ? error.message
+          : "Could not save the project. Check available browser storage.",
+      );
     }
   }, [notify]);
   useEffect(() => {
@@ -404,7 +416,10 @@ export function useStudio() {
     return () => window.removeEventListener("keydown", keydown);
   }, [togglePlay, undo, redo, clipAction, save, selectedNote, edit, modal]);
   const load = (p: Project) => {
-    if (recordingOwner.current) { notify('Finish the current take before changing projects.'); return false; }
+    if (recordingOwner.current) {
+      notify("Finish the current take before changing projects.");
+      return false;
+    }
     stop();
     history.current.push(current.current);
     future.current = [];
@@ -417,7 +432,8 @@ export function useStudio() {
     return true;
   };
   const newProject = (index: number) => {
-    if (load(createProject(index))) notify(`${templatesName(index)} is ready. Press Space to play.`);
+    if (load(createProject(index)))
+      notify(`${templatesName(index)} is ready. Press Space to play.`);
   };
   const startRecording = async (device: string, countIn: boolean) => {
     if (recordingOwner.current) return;

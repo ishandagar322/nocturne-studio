@@ -151,8 +151,7 @@ export async function importMidi(file: File): Promise<Track[]> {
         const pending = active.get(key) || [];
         pending.push({ tick, pitch: a, velocity: b / 127 });
         active.set(key, pending);
-      }
-      else if (kind === 128 || (kind === 144 && !b)) {
+      } else if (kind === 128 || (kind === 144 && !b)) {
         const on = active.get(key)?.shift();
         if (on) {
           t.patterns[0].notes.push({

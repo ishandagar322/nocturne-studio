@@ -2,7 +2,10 @@ import { audioAssets, wav } from "./audio";
 import { uid, validateProject } from "./model";
 import type { Project } from "./model";
 export const PROJECT_FILE_LIMIT = 200_000_000;
-const sizeError = () => new Error('Project backups support up to 200 MB. Export audio stems and save a shorter session before creating a backup.');
+const sizeError = () =>
+  new Error(
+    "Project backups support up to 200 MB. Export audio stems and save a shorter session before creating a backup.",
+  );
 
 function db(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -104,8 +107,27 @@ export async function restoreProject(project?: Project) {
 }
 export async function projectFile(project: Project) {
   const audio: Record<string, string> = {};
-  const ids = new Set(project.tracks.flatMap(t => t.clips.flatMap(c => c.audio ? [c.audio] : [])));
-  const estimate = JSON.stringify(project).length + Array.from(ids).reduce((total, id) => { const b = audioAssets.get(id); return total + (b ? Math.ceil((44 + b.length * b.numberOfChannels * 3) / 3) * 4 + 200 : 0) }, 0);
+  const ids = new Set(
+    project.tracks.flatMap((t) =>
+      t.clips.flatMap((c) => (c.audio ? [c.audio] : [])),
+    ),
+  );
+  for (const id of ids)
+    if (!audioAssets.has(id))
+      throw new Error(
+        "An audio clip is unavailable. Recover its audio before creating a portable backup.",
+      );
+  const estimate =
+    JSON.stringify(project).length +
+    Array.from(ids).reduce((total, id) => {
+      const b = audioAssets.get(id);
+      return (
+        total +
+        (b
+          ? Math.ceil((44 + b.length * b.numberOfChannels * 3) / 3) * 4 + 200
+          : 0)
+      );
+    }, 0);
   if (estimate > PROJECT_FILE_LIMIT) throw sizeError();
   for (const t of project.tracks)
     for (const c of t.clips)
@@ -126,13 +148,19 @@ export async function projectFile(project: Project) {
 }
 export async function openProject(file: File) {
   if (file.size > PROJECT_FILE_LIMIT) throw sizeError();
-  const value = JSON.parse(await file.text());
+  const value = JSON.parse(await file.text()) as Project & {
+    audio?: Record<string, string>;
+  };
   if (!validateProject(value))
     throw new Error("This is not a valid Nocturne project.");
   value.id = uid();
   const audio =
     (value as Project & { audio?: Record<string, string> }).audio || {};
-  const ids = new Set(value.tracks.flatMap(t => t.clips.flatMap(c => c.audio ? [c.audio] : [])));
+  const ids = new Set(
+    value.tracks.flatMap((t) =>
+      t.clips.flatMap((c) => (c.audio ? [c.audio] : [])),
+    ),
+  );
   const imported = new Map<string, { id: string; buffer: AudioBuffer }>();
   const context = new OfflineAudioContext(1, 1, 44100);
   for (const id of ids) {
@@ -141,10 +169,14 @@ export async function openProject(file: File) {
       throw new Error("Invalid audio data in project.");
     const binary = atob(data.split(",")[1]),
       arr = Uint8Array.from(binary, (c) => c.charCodeAt(0));
-    imported.set(id, { id: uid(), buffer: await context.decodeAudioData(arr.buffer) });
+    imported.set(id, {
+      id: uid(),
+      buffer: await context.decodeAudioData(arr.buffer),
+    });
   }
   // Commit only after every asset has decoded. Imported IDs never enter the shared namespace.
-  for (const t of value.tracks) for (const c of t.clips) if (c.audio) c.audio = imported.get(c.audio)!.id;
+  for (const t of value.tracks)
+    for (const c of t.clips) if (c.audio) c.audio = imported.get(c.audio)!.id;
   for (const { id, buffer } of imported.values()) audioAssets.set(id, buffer);
   delete (value as Project & { audio?: unknown }).audio;
   return value;

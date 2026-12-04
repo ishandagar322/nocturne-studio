@@ -2,16 +2,18 @@ import { expect, test } from "@playwright/test";
 
 // These are browser-audio integration tests, not mocked DSP or UI assertions.
 test.beforeEach(async ({ page }) => {
-  await page.goto("/");
-  await page.waitForSelector(".studio");
+  await page.goto("/tests/harness.html");
+  await page.waitForSelector("body");
 });
 
 test("every instrument synthesizes finite, audible PCM and the library has substantial variety", async ({
   page,
 }) => {
   const result = await page.evaluate(async () => {
-    const { instruments, library } = await import("/src/model.ts" as string),
-      { synthBuffer } = await import("/src/audio.ts" as string);
+    const { instruments, library } = await import(
+        "/tests/harness.ts" as string
+      ),
+      { synthBuffer } = await import("/tests/harness.ts" as string);
     const ctx = new OfflineAudioContext(1, 1, 22050);
     return {
       count: library.length,
@@ -45,9 +47,9 @@ test("all insert processors alter rendered audio rather than just visual state",
 }) => {
   const changes = await page.evaluate(async () => {
     const { createProject, n, effects } = await import(
-        "/src/model.ts" as string
+        "/tests/harness.ts" as string
       ),
-      { engine } = await import("/src/audio.ts" as string);
+      { engine } = await import("/tests/harness.ts" as string);
     const p = createProject(5);
     p.tracks[0].patterns[0].notes = [n(60, 0, 2, 1)];
     p.tracks[0].volume = 1;
@@ -78,8 +80,8 @@ test("mute, bus gain, and volume automation actually silence a rendered signal",
   page,
 }) => {
   const levels = await page.evaluate(async () => {
-    const { createProject, n } = await import("/src/model.ts" as string),
-      { engine } = await import("/src/audio.ts" as string);
+    const { createProject, n } = await import("/tests/harness.ts" as string),
+      { engine } = await import("/tests/harness.ts" as string);
     const p = createProject(5);
     p.tracks[0].patterns[0].notes = [n(60, 0, 1, 0.8)];
     const render = async () => {
@@ -116,9 +118,9 @@ test("WAV headers and MP3 output are valid and decoded exports contain audible a
   page,
 }) => {
   const result = await page.evaluate(async () => {
-    const { createProject, n } = await import("/src/model.ts" as string),
-      { engine, wav } = await import("/src/audio.ts" as string),
-      { mp3 } = await import("/src/export.ts" as string);
+    const { createProject, n } = await import("/tests/harness.ts" as string),
+      { engine, wav } = await import("/tests/harness.ts" as string),
+      { mp3 } = await import("/tests/harness.ts" as string);
     const p = createProject(5);
     p.tracks[0].patterns[0].notes = [n(60, 0, 1, 0.8)];
     const buffer = await engine.render(p, 0, 2, 44100),
@@ -154,8 +156,8 @@ test("MIDI export/import preserves arranged pitches and timing", async ({
   page,
 }) => {
   const result = await page.evaluate(async () => {
-    const { createProject, n } = await import("/src/model.ts" as string),
-      { exportMidi, importMidi } = await import("/src/midi.ts" as string);
+    const { createProject, n } = await import("/tests/harness.ts" as string),
+      { exportMidi, importMidi } = await import("/tests/harness.ts" as string);
     const p = createProject(5);
     p.tracks[0].patterns[0].notes = [n(60, 0, 1), n(67, 2, 0.5)];
     p.tracks[0].clips[0].length = 4;
@@ -186,11 +188,11 @@ test("IndexedDB and portable project backups recover actual audio plus mixer and
 }) => {
   const result = await page.evaluate(async () => {
     const { createProject, validateProject } = await import(
-        "/src/model.ts" as string
+        "/tests/harness.ts" as string
       ),
-      { audioAssets } = await import("/src/audio.ts" as string),
+      { audioAssets } = await import("/tests/harness.ts" as string),
       { saveProject, restoreProject, projectFile, openProject } = await import(
-        "/src/storage.ts" as string
+        "/tests/harness.ts" as string
       );
     const p = createProject(5),
       b = new AudioBuffer({
@@ -219,7 +221,9 @@ test("IndexedDB and portable project backups recover actual audio plus mixer and
       pan: recovered.tracks[0].pan,
       automation: portable.tracks[0].automation.parameter,
       valid,
-      fileAudio: audioAssets.get(portable.tracks[0].clips[0].audio)?.getChannelData(0)[100],
+      fileAudio: audioAssets
+        .get(portable.tracks[0].clips[0].audio)
+        ?.getChannelData(0)[100],
     };
   });
   expect(result).toMatchObject({
@@ -236,7 +240,7 @@ test("pitch analysis detects a sine and granular retuning preserves clip duratio
 }) => {
   const result = await page.evaluate(async () => {
     const { detectPitch, transformAudio } = await import(
-      "/src/pitch.ts" as string
+      "/tests/harness.ts" as string
     );
     const b = new AudioBuffer({
       numberOfChannels: 1,
@@ -267,9 +271,9 @@ test("generation respects the scale, creates usable notes, and unsafe projects a
   page,
 }) => {
   const result = await page.evaluate(async () => {
-    const { generate } = await import("/src/generate.ts" as string),
+    const { generate } = await import("/tests/harness.ts" as string),
       { createProject, validateProject, scales } = await import(
-        "/src/model.ts" as string
+        "/tests/harness.ts" as string
       );
     const options = {
       genre: "Drill",
@@ -308,4 +312,105 @@ test("generation respects the scale, creates usable notes, and unsafe projects a
     valid: true,
     invalid: false,
   });
+});
+test("shared backup audio cannot overwrite existing assets, and same-name sessions survive recovery", async ({
+  page,
+}) => {
+  const result = await page.evaluate(async () => {
+    const { createProject } = await import("/tests/harness.ts" as string),
+      { audioAssets } = await import("/tests/harness.ts" as string),
+      { saveProject, projectFile, openProject } = await import(
+        "/tests/harness.ts" as string
+      );
+    const first = createProject(5),
+      second = createProject(5),
+      b = new AudioBuffer({
+        numberOfChannels: 1,
+        length: 100,
+        sampleRate: 44100,
+      });
+    b.getChannelData(0).fill(0.25);
+    audioAssets.set("shared", b);
+    first.tracks[0].clips[0].audio = "shared";
+    const backup = await projectFile(first);
+    b.getChannelData(0).fill(0.75);
+    const imported = await openProject(new File([backup], "shared.nocturne"));
+    await saveProject(first);
+    await saveProject(second);
+    const recent = JSON.parse(localStorage.getItem("nocturne-recents") || "[]");
+    return {
+      original: audioAssets.get("shared")!.getChannelData(0)[0],
+      imported: audioAssets
+        .get(imported.tracks[0].clips[0].audio)!
+        .getChannelData(0)[0],
+      isolated: imported.tracks[0].clips[0].audio !== "shared",
+      first: recent.some(
+        (r: { project: { id: string } }) => r.project.id === first.id,
+      ),
+      second: recent.some(
+        (r: { project: { id: string } }) => r.project.id === second.id,
+      ),
+    };
+  });
+  expect(result).toMatchObject({
+    original: 0.75,
+    isolated: true,
+    first: true,
+    second: true,
+  });
+  expect(result.imported).toBeCloseTo(0.25, 4);
+});
+
+test("oversized sessions fail before creating an unrestorable backup", async ({
+  page,
+}) => {
+  const result = await page.evaluate(async () => {
+    const { createProject } = await import("/tests/harness.ts" as string),
+      { audioAssets } = await import("/tests/harness.ts" as string),
+      { projectFile, openProject, PROJECT_FILE_LIMIT } = await import(
+        "/tests/harness.ts" as string
+      );
+    const p = createProject(5);
+    p.tracks[0].clips[0].audio = "large";
+    audioAssets.set("large", { length: 44100 * 600, numberOfChannels: 2 });
+    let writeError = "",
+      readError = "";
+    try {
+      await projectFile(p);
+    } catch (e) {
+      writeError = (e as Error).message;
+    }
+    try {
+      await openProject({ size: PROJECT_FILE_LIMIT + 1 } as File);
+    } catch (e) {
+      readError = (e as Error).message;
+    }
+    audioAssets.delete("large");
+    return { writeError, readError };
+  });
+  expect(result.writeError).toContain("200 MB");
+  expect(result.readError).toBe(result.writeError);
+});
+
+test("overlapping same-pitch notes are not lost during MIDI roundtrip", async ({
+  page,
+}) => {
+  const notes = await page.evaluate(async () => {
+    const { createProject, n } = await import("/tests/harness.ts" as string),
+      { exportMidi, importMidi } = await import("/tests/harness.ts" as string);
+    const p = createProject(5);
+    p.tracks[0].patterns[0].notes = [n(60, 0, 1), n(60, 0.5, 1)];
+    p.tracks[0].clips[0].length = 2;
+    const tracks = await importMidi(new File([exportMidi(p)], "overlap.mid"));
+    return tracks[0].patterns[0].notes.map(
+      (n: { start: number; length: number }) => ({
+        start: n.start,
+        length: n.length,
+      }),
+    );
+  });
+  expect(notes).toEqual([
+    { start: 0, length: 1 },
+    { start: 0.5, length: 1 },
+  ]);
 });

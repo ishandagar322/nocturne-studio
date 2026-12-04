@@ -1,0 +1,104 @@
+import { nearestScale } from "./audio";
+export type PitchFrame = { time: number; midi: number; confidence: number };
+export function detectPitch(buffer: AudioBuffer): PitchFrame[] {
+  const data = buffer.getChannelData(0),
+    sr = buffer.sampleRate,
+    frames: PitchFrame[] = [],
+    size = 2048,
+    hop = Math.round(sr * 0.09);
+  for (let offset = 0; offset + size < data.length; offset += hop) {
+    let energy = 0;
+    for (let i = 0; i < size; i += 2) energy += data[offset + i] ** 2;
+    if (energy / (size / 2) < 0.00015) continue;
+    let best = 0,
+      bestLag = 0;
+    for (
+      let lag = Math.floor(sr / 1100);
+      lag < Math.min(size / 2, sr / 70);
+      lag++
+    ) {
+      let diff = 0,
+        total = 0;
+      for (let i = 0; i < size - lag; i += 4) {
+        diff += (data[offset + i] - data[offset + i + lag]) ** 2;
+        total += data[offset + i] ** 2 + data[offset + i + lag] ** 2;
+      }
+      const confidence = 1 - diff / (total + 1e-9);
+      if (confidence > best) {
+        best = confidence;
+        bestLag = lag;
+        if (best > 0.96) break;
+      }
+    }
+    if (best > 0.7)
+      frames.push({
+        time: offset / sr,
+        midi: 69 + 12 * Math.log2(sr / bestLag / 440),
+        confidence: best,
+      });
+  }
+  return frames;
+}
+// Windowed overlap/add granular resampling: pitch changes without changing duration.
+// A lightweight creative tool for monophonic material, not transparent formant correction.
+export function transformAudio(
+  buffer: AudioBuffer,
+  rate: number,
+  semitones: number,
+  frames?: PitchFrame[],
+  key = 0,
+  scale = "Minor",
+  correction = 1,
+) {
+  const sr = buffer.sampleRate,
+    outputLength = Math.round(buffer.length / rate),
+    out = new AudioBuffer({
+      numberOfChannels: buffer.numberOfChannels,
+      length: outputLength,
+      sampleRate: sr,
+    }),
+    grain = 2048,
+    hop = 512;
+  for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
+    const source = buffer.getChannelData(ch),
+      dest = out.getChannelData(ch),
+      weights = new Float32Array(outputLength);
+    let frameIndex = 0;
+    for (let center = 0; center < outputLength + grain; center += hop) {
+      const sourceCenter = center * rate,
+        time = sourceCenter / sr;
+      while (
+        frames &&
+        frameIndex + 1 < frames.length &&
+        frames[frameIndex + 1].time < time
+      )
+        frameIndex++;
+      const frame = frames?.[frameIndex],
+        shift =
+          semitones +
+          (frame && Math.abs(frame.time - time) < 0.2
+            ? (nearestScale(frame.midi, key, scale) - frame.midi) * correction
+            : 0),
+        ratio = 2 ** (shift / 12);
+      for (let j = 0; j < grain; j++) {
+        const target = center + j - grain / 2,
+          position = sourceCenter + (j - grain / 2) * ratio;
+        if (
+          target < 0 ||
+          target >= outputLength ||
+          position < 0 ||
+          position >= source.length - 1
+        )
+          continue;
+        const a = Math.floor(position),
+          frac = position - a,
+          w = 0.5 - 0.5 * Math.cos((2 * Math.PI * j) / grain);
+        dest[target] += (source[a] * (1 - frac) + source[a + 1] * frac) * w;
+        weights[target] += w;
+      }
+    }
+    for (let i = 0; i < outputLength; i++)
+      if (weights[i] > 0.001) dest[i] /= weights[i];
+  }
+  return out;
+}

@@ -1,0 +1,505 @@
+export type Note = {
+  id: string;
+  pitch: number;
+  start: number;
+  length: number;
+  velocity: number;
+  probability: number;
+};
+export type Effect = {
+  id: string;
+  type: string;
+  amount: number;
+  enabled: boolean;
+};
+export type Clip = {
+  id: string;
+  name: string;
+  start: number;
+  length: number;
+  offset: number;
+  pattern: string;
+  audio?: string;
+  reverse?: boolean;
+  pitch: number;
+  speed: number;
+  fade: number;
+};
+export type Pattern = {
+  id: string;
+  name: string;
+  length: number;
+  notes: Note[];
+};
+export type Track = {
+  id: string;
+  name: string;
+  color: string;
+  instrument: string;
+  volume: number;
+  pan: number;
+  mute: boolean;
+  solo: boolean;
+  attack: number;
+  release: number;
+  cutoff: number;
+  detune: number;
+  effects: Effect[];
+  patterns: Pattern[];
+  clips: Clip[];
+  group: string;
+  bus: number;
+  send?: number;
+  decay?: number;
+  sustain?: number;
+  automation?: {
+    parameter: "volume" | "pan" | "cutoff";
+    points: { beat: number; value: number }[];
+  };
+};
+export type Project = {
+  version: 1;
+  name: string;
+  bpm: number;
+  key: number;
+  scale: string;
+  beatsPerBar: number;
+  bars: number;
+  loopStart: number;
+  loopEnd: number;
+  loop: boolean;
+  swing: number;
+  master: number;
+  tracks: Track[];
+  buses?: number[];
+  markers: { beat: number; name: string }[];
+};
+export type Sound = {
+  id: string;
+  name: string;
+  category: string;
+  instrument: string;
+  variant: number;
+  bpm: number;
+  key: number;
+  loop: boolean;
+  favorite?: boolean;
+};
+export const uid = () => crypto.randomUUID().slice(0, 12);
+export const colors = [
+  "#bc9af7",
+  "#69c5af",
+  "#e7b479",
+  "#7ca8ef",
+  "#e995ad",
+  "#a9c975",
+  "#c6a17b",
+  "#7dc5d6",
+];
+export const keys = [
+  "C",
+  "C♯",
+  "D",
+  "D♯",
+  "E",
+  "F",
+  "F♯",
+  "G",
+  "G♯",
+  "A",
+  "A♯",
+  "B",
+];
+export const scales: Record<string, number[]> = {
+  Minor: [0, 2, 3, 5, 7, 8, 10],
+  Major: [0, 2, 4, 5, 7, 9, 11],
+  "Harmonic minor": [0, 2, 3, 5, 7, 8, 11],
+  Dorian: [0, 2, 3, 5, 7, 9, 10],
+  Pentatonic: [0, 3, 5, 7, 10],
+  Chromatic: Array.from({ length: 12 }, (_, i) => i),
+};
+export const noteName = (n: number) =>
+  keys[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 1);
+export const instruments = [
+  ["Keys", "grand", "Felt grand"],
+  ["Keys", "electric", "Velvet electric"],
+  ["Keys", "rhodes", "Midnight Rhodes"],
+  ["Keys", "vintage", "Tape keys"],
+  ["Keys", "synthpiano", "Glass piano"],
+  ["Synths", "analog", "Analog poly"],
+  ["Synths", "digital", "FM crystal"],
+  ["Synths", "wavetable", "Prism wavetable"],
+  ["Synths", "sub", "Pure sub"],
+  ["Synths", "ambient", "Air texture"],
+  ["Synths", "pluck", "Silk pluck"],
+  ["Synths", "lead", "Neon lead"],
+  ["Synths", "pad", "Slow bloom"],
+  ["Strings", "guitar", "Electric dusk"],
+  ["Strings", "acoustic", "Nylon guitar"],
+  ["Strings", "strings", "Chamber strings"],
+  ["Strings", "orchestra", "Orchestral cloud"],
+  ["Textures", "bells", "Celestial bell"],
+  ["Textures", "mallet", "Wooden mallet"],
+  ["Textures", "choir", "Synthetic choir"],
+  ["Textures", "vocal", "Vowel texture"],
+  ["Drums", "kick", "808 kick"],
+  ["Drums", "snare", "Dust snare"],
+  ["Drums", "clap", "Wide clap"],
+  ["Drums", "hat", "Closed hat"],
+  ["Drums", "openhat", "Open hat"],
+  ["Drums", "perc", "Wood percussion"],
+  ["Drums", "cymbal", "Crash cymbal"],
+  ["Drums", "rim", "Rimshot"],
+  ["Bass", "808", "Long 808"],
+  ["Bass", "reese", "Reese bass"],
+  ["FX", "riser", "Noise riser"],
+  ["FX", "impact", "Deep impact"],
+  ["FX", "vinyl", "Vinyl air"],
+] as const;
+export const instrumentName = (id: string) =>
+  instruments.find((x) => x[1] === id)?.[2] || id;
+export const isDrum = (id: string) =>
+  ["kick", "snare", "clap", "hat", "openhat", "perc", "cymbal", "rim"].includes(
+    id,
+  );
+const adjectives = [
+  "Afterhours",
+  "Moonlit",
+  "Velvet",
+  "Obsidian",
+  "Daydream",
+  "Hollow",
+  "Ember",
+  "Solstice",
+];
+export const library: Sound[] = instruments.flatMap(
+  ([family, instrument, title], index) =>
+    Array.from({ length: 8 }, (_, v) => ({
+      id: `sound-${index}-${v}`,
+      name: `${adjectives[v]} ${title}`,
+      category:
+        family === "Keys" || family === "Strings" || family === "Synths"
+          ? "Melodic"
+          : family === "Textures"
+            ? "Textures"
+            : family,
+      instrument,
+      variant: v,
+      bpm: [140, 120, 90, 150, 100, 128, 160, 110][v],
+      key: [9, 0, 5, 2, 7, 4, 10, 6][v],
+      loop: !["Drums", "Bass", "FX"].includes(family),
+    })),
+);
+export const effects = [
+  "EQ",
+  "Compressor",
+  "Limiter",
+  "Reverb",
+  "Delay",
+  "Chorus",
+  "Flanger",
+  "Phaser",
+  "Distortion",
+  "Saturation",
+  "Stereo width",
+  "Noise gate",
+  "De-esser",
+  "Filter",
+  "Transient",
+  "Bitcrusher",
+];
+export function makeTrack(instrument = "grand", index = 0): Track {
+  const pid = uid();
+  return {
+    id: uid(),
+    name: instrumentName(instrument),
+    color: colors[index % colors.length],
+    instrument,
+    volume: 0.68,
+    pan: 0,
+    mute: false,
+    solo: false,
+    attack:
+      instrument.includes("pad") || instrument === "ambient" ? 0.25 : 0.008,
+    release: 0.35,
+    cutoff: 14000,
+    detune: 0,
+    effects: [],
+    patterns: [{ id: pid, name: "Pattern 1", length: 16, notes: [] }],
+    clips: [
+      {
+        id: uid(),
+        name: instrumentName(instrument),
+        start: 0,
+        length: 16,
+        offset: 0,
+        pattern: pid,
+        pitch: 0,
+        speed: 1,
+        fade: 0.01,
+      },
+    ],
+    group: "",
+    bus: 0,
+  };
+}
+export const n = (
+  pitch: number,
+  start: number,
+  length = 0.5,
+  velocity = 0.75,
+): Note => ({ id: uid(), pitch, start, length, velocity, probability: 1 });
+export const templates = [
+  {
+    name: "Midnight in motion",
+    genre: "Melodic trap",
+    bpm: 140,
+    key: 9,
+    instruments: ["rhodes", "pluck", "808", "kick", "clap", "hat", "ambient"],
+  },
+  {
+    name: "Blue hour",
+    genre: "Late-night R&B",
+    bpm: 90,
+    key: 5,
+    instruments: ["electric", "guitar", "sub", "kick", "snare", "hat", "choir"],
+  },
+  {
+    name: "Concrete echoes",
+    genre: "Drill",
+    bpm: 144,
+    key: 2,
+    instruments: ["grand", "strings", "808", "kick", "rim", "hat", "vocal"],
+  },
+  {
+    name: "Golden cassette",
+    genre: "Lo-fi hip-hop",
+    bpm: 82,
+    key: 0,
+    instruments: ["vintage", "mallet", "sub", "kick", "snare", "hat", "vinyl"],
+  },
+  {
+    name: "Neon horizons",
+    genre: "Electronic",
+    bpm: 124,
+    key: 7,
+    instruments: ["analog", "lead", "reese", "kick", "clap", "openhat", "pad"],
+  },
+  {
+    name: "Empty canvas",
+    genre: "Start from scratch",
+    bpm: 120,
+    key: 0,
+    instruments: ["grand"],
+  },
+];
+export function createProject(which = 0): Project {
+  const template = templates[which];
+  const root = 48 + template.key;
+  const tracks = template.instruments.map((ins, i) => {
+    const t = makeTrack(ins, i);
+    const notes: Note[] = [];
+    if (which !== 5) {
+      if (i === 0)
+        [0, -4, 3, -2].forEach((step, chord) =>
+          [0, 3, 7, 10].forEach((x, j) =>
+            notes.push(
+              n(root + step + x, chord * 4 + j * 0.035, 3.5, 0.47 + j * 0.04),
+            ),
+          ),
+        );
+      else if (i === 1)
+        [12, 7, 10, 7, 3, 7, 5, 3, 12, 15, 14, 10].forEach((x, j) =>
+          notes.push(
+            n(
+              root + x,
+              [0, 1.5, 2.5, 3.25, 4, 5.5, 7, 7.5, 8, 10, 12, 14][j],
+              0.7,
+              0.62,
+            ),
+          ),
+        );
+      else if (i === 2)
+        [0, -4, 3, -2].forEach((x, j) => {
+          notes.push(n(root - 24 + x, j * 4, 2.6, 0.8));
+          notes.push(n(root - 24 + x, j * 4 + 3, 0.65, 0.65));
+        });
+      else if (i === 3)
+        [0, 2.75, 4, 6.5, 8, 9.75, 12, 14.5].forEach((x) =>
+          notes.push(n(36, x, 0.2, 0.85)),
+        );
+      else if (i === 4)
+        [2, 6, 10, 14].forEach((x) => notes.push(n(38, x, 0.3, 0.8)));
+      else if (i === 5)
+        Array.from({ length: 32 }, (_, j) =>
+          notes.push(n(42, j * 0.5, 0.1, j % 2 ? 0.35 : 0.6)),
+        );
+      else [0, 8].forEach((x) => notes.push(n(root + 7, x, 7, 0.27)));
+    }
+    t.patterns[0].notes = notes;
+    t.name =
+      [
+        "Velvet chords",
+        "Moonlight melody",
+        "Low end",
+        "Kick",
+        "Backbeat",
+        "Hi-hats",
+        "Atmosphere",
+      ][i] || t.name;
+    t.volume = [0.57, 0.42, 0.66, 0.78, 0.56, 0.36, 0.33][i] || 0.6;
+    if (i < 2 || i === 6)
+      t.effects = [{ id: uid(), type: "Reverb", amount: 0.22, enabled: true }];
+    t.clips =
+      which === 5
+        ? t.clips
+        : Array.from({ length: i === 3 || i === 4 ? 5 : 6 }, (_, j) => ({
+            id: uid(),
+            name:
+              i < 2
+                ? `${instrumentName(ins)} · ${j % 2 ? "B" : "A"}`
+                : instrumentName(ins),
+            start: j * 16 + (i === 3 || i === 4 ? 16 : 0),
+            length: 16,
+            offset: 0,
+            pattern: t.patterns[0].id,
+            pitch: 0,
+            speed: 1,
+            fade: 0.01,
+          }));
+    return t;
+  });
+  return {
+    version: 1,
+    name: template.name,
+    bpm: template.bpm,
+    key: template.key,
+    scale: "Minor",
+    beatsPerBar: 4,
+    bars: 32,
+    loopStart: 0,
+    loopEnd: 16,
+    loop: true,
+    swing: which === 3 ? 0.16 : 0.05,
+    master: 0.8,
+    tracks,
+    markers: [
+      { beat: 0, name: "Intro" },
+      { beat: 16, name: "Verse" },
+      { beat: 48, name: "Hook" },
+      { beat: 80, name: "Outro" },
+    ],
+  };
+}
+export function validateProject(value: unknown): value is Project {
+  if (!value || typeof value !== "object") return false;
+  const p = value as Project;
+  return (
+    p.version === 1 &&
+    typeof p.name === "string" &&
+    Number.isFinite(p.bpm) &&
+    p.bpm >= 40 &&
+    p.bpm <= 240 &&
+    Number.isFinite(p.bars) &&
+    p.bars >= 1 &&
+    p.bars <= 256 &&
+    Object.hasOwn(scales, p.scale) &&
+    Number.isInteger(p.key) &&
+    p.key >= 0 &&
+    p.key <= 11 &&
+    p.master >= 0 &&
+    p.master <= 1 &&
+    p.swing >= 0 &&
+    p.swing <= 0.65 &&
+    Number.isInteger(p.beatsPerBar) &&
+    p.beatsPerBar >= 3 &&
+    p.beatsPerBar <= 7 &&
+    Array.isArray(p.tracks) &&
+    p.tracks.length > 0 &&
+    p.tracks.length <= 128 &&
+    p.tracks.every(
+      (t) =>
+        typeof t.id === "string" &&
+        instruments.some((i) => i[1] === t.instrument) &&
+        Number.isFinite(t.volume) &&
+        Number.isFinite(t.pan) &&
+        t.pan >= -1 &&
+        t.pan <= 1 &&
+        t.volume >= 0 &&
+        t.volume <= 1.2 &&
+        Number.isFinite(t.attack) &&
+        t.attack >= 0 &&
+        t.attack <= 3 &&
+        Number.isFinite(t.release) &&
+        t.release >= 0 &&
+        t.release <= 5 &&
+        Number.isFinite(t.cutoff) &&
+        t.cutoff >= 0 &&
+        t.cutoff <= 24000 &&
+        Number.isInteger(t.bus) &&
+        t.bus >= 0 &&
+        t.bus <= 4 &&
+        (!t.automation ||
+          (["volume", "pan", "cutoff"].includes(t.automation.parameter) &&
+            Array.isArray(t.automation.points) &&
+            t.automation.points.every(
+              (pt) =>
+                Number.isFinite(pt.beat) &&
+                Number.isFinite(pt.value) &&
+                pt.beat >= 0 &&
+                pt.value >= 0 &&
+                pt.value <= 1,
+            ))) &&
+        Array.isArray(t.effects) &&
+        t.effects.length <= 16 &&
+        t.effects.every(
+          (e) =>
+            effects.includes(e.type) &&
+            Number.isFinite(e.amount) &&
+            e.amount >= 0 &&
+            e.amount <= 1,
+        ) &&
+        Array.isArray(t.patterns) &&
+        t.patterns.length <= 128 &&
+        t.patterns.every(
+          (pat) =>
+            Number.isFinite(pat.length) &&
+            pat.length > 0 &&
+            pat.length <= 1024 &&
+            Array.isArray(pat.notes) &&
+            pat.notes.length <= 10000 &&
+            pat.notes.every(
+              (no) =>
+                [
+                  no.start,
+                  no.length,
+                  no.pitch,
+                  no.velocity,
+                  no.probability,
+                ].every(Number.isFinite) &&
+                no.start >= 0 &&
+                no.length > 0 &&
+                no.pitch >= 0 &&
+                no.pitch <= 127,
+            ),
+        ) &&
+        Array.isArray(t.clips) &&
+        t.clips.length <= 2048 &&
+        t.clips.every(
+          (c) =>
+            [c.start, c.length, c.offset, c.pitch, c.speed].every(
+              Number.isFinite,
+            ) &&
+            c.start >= 0 &&
+            c.length > 0 &&
+            c.speed > 0 &&
+            c.speed <= 4,
+        ),
+    ) &&
+    Array.isArray(p.markers) &&
+    [p.master, p.key, p.swing, p.loopStart, p.loopEnd, p.beatsPerBar].every(
+      Number.isFinite,
+    ) &&
+    p.loopEnd > p.loopStart
+  );
+}

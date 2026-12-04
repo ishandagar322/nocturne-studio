@@ -1,0 +1,135 @@
+import { audioAssets, engine, wav } from "./audio";
+import { validateProject } from "./model";
+import type { Project } from "./model";
+
+function db(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open("nocturne-studio", 1);
+    req.onupgradeneeded = () => {
+      req.result.createObjectStore("projects");
+      req.result.createObjectStore("audio");
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function read<T>(store: string, key: string): Promise<T | undefined> {
+  const d = await db();
+  return new Promise((resolve, reject) => {
+    const req = d.transaction(store).objectStore(store).get(key);
+    req.onsuccess = () => {
+      resolve(req.result);
+      d.close();
+    };
+    req.onerror = () => {
+      reject(req.error);
+      d.close();
+    };
+  });
+}
+export async function saveProject(project: Project) {
+  const d = await db();
+  const ids = new Set(
+    project.tracks.flatMap((t) =>
+      t.clips.flatMap((c) => (c.audio ? [c.audio] : [])),
+    ),
+  );
+  const tx = d.transaction(["projects", "audio"], "readwrite");
+  tx.objectStore("projects").put(project, "autosave");
+  for (const id of ids) {
+    const buffer = audioAssets.get(id);
+    if (buffer)
+      tx.objectStore("audio").put(
+        {
+          sampleRate: buffer.sampleRate,
+          channels: Array.from({ length: buffer.numberOfChannels }, (_, i) =>
+            buffer.getChannelData(i).slice(),
+          ),
+        },
+        id,
+      );
+  }
+  await new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => {
+      d.close();
+      resolve();
+    };
+    tx.onerror = () => {
+      d.close();
+      reject(tx.error);
+    };
+  });
+  const recent = JSON.parse(
+    localStorage.getItem("nocturne-recents") || "[]",
+  ) as { name: string; date: string; project: Project }[];
+  localStorage.setItem(
+    "nocturne-recents",
+    JSON.stringify(
+      [
+        { name: project.name, date: new Date().toISOString(), project },
+        ...recent.filter((x) => x.name !== project.name),
+      ].slice(0, 8),
+    ),
+  );
+}
+export async function restoreProject(project?: Project) {
+  const p = project || (await read<Project>("projects", "autosave"));
+  if (!p || !validateProject(p)) return undefined;
+  const ids = new Set(
+    p.tracks.flatMap((t) => t.clips.flatMap((c) => (c.audio ? [c.audio] : []))),
+  );
+  // Restoring does not unlock playback or request microphone permission.
+  for (const id of ids) {
+    const stored = await read<{ sampleRate: number; channels: Float32Array[] }>(
+      "audio",
+      id,
+    );
+    if (stored) {
+      const b = new AudioBuffer({
+        numberOfChannels: stored.channels.length,
+        length: stored.channels[0].length,
+        sampleRate: stored.sampleRate,
+      });
+      stored.channels.forEach((c, i) =>
+        b.copyToChannel(new Float32Array(c), i),
+      );
+      audioAssets.set(id, b);
+    }
+  }
+  return p;
+}
+export async function projectFile(project: Project) {
+  const audio: Record<string, string> = {};
+  for (const t of project.tracks)
+    for (const c of t.clips)
+      if (c.audio && audioAssets.has(c.audio) && !audio[c.audio]) {
+        const blob = wav(audioAssets.get(c.audio)!, 24);
+        audio[c.audio] = await new Promise<string>((resolve, reject) => {
+          const fr = new FileReader();
+          fr.onload = () => resolve(fr.result as string);
+          fr.onerror = reject;
+          fr.readAsDataURL(blob);
+        });
+      }
+  return new Blob([JSON.stringify({ ...project, audio })], {
+    type: "application/json",
+  });
+}
+export async function openProject(file: File) {
+  if (file.size > 200_000_000)
+    throw new Error("Project files must be smaller than 200 MB.");
+  const value = JSON.parse(await file.text());
+  if (!validateProject(value))
+    throw new Error("This is not a valid Nocturne project.");
+  const audio =
+    (value as Project & { audio?: Record<string, string> }).audio || {};
+  for (const [id, data] of Object.entries(audio)) {
+    if (typeof data !== "string" || !data.startsWith("data:audio/wav;base64,"))
+      throw new Error("Invalid audio data in project.");
+    const binary = atob(data.split(",")[1]),
+      arr = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+    await engine.importAudio(new Blob([arr]), id);
+  }
+  delete (value as Project & { audio?: unknown }).audio;
+  return value;
+}

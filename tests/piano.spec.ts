@@ -88,3 +88,29 @@ test("piano playhead respects trimmed clips and vanishes outside their arrangeme
   });
   expect(result).toEqual([null, 4, 0, 11, null, null]);
 });
+
+test("chord advance never overlaps after a grid change or silently repeats the final chord", async ({
+  page,
+}) => {
+  const result = await page.evaluate(async () => {
+    const { chordPlacement } = await import("/src/piano.ts" as string);
+    const first = chordPlacement(1, 1.125, 0.125, 16)!;
+    const next = chordPlacement(first.nextBeat, 1.125, 0.5, 16)!;
+    const final = chordPlacement(16.875, 4, 0.125, 16)!;
+    return {
+      first,
+      next,
+      final,
+      full: chordPlacement(final.nextBeat, 4, 0.125, 16),
+      coarserEnd: chordPlacement(16.875, 4, 1, 16),
+    };
+  });
+  expect(result.next.start).toBe(1.5);
+  expect(result.next.start).toBeGreaterThanOrEqual(
+    result.first.start + result.first.length,
+  );
+  expect(result.final.length).toBe(0.125);
+  expect(result.final.nextBeat).toBe(17);
+  expect(result.full).toBeNull();
+  expect(result.coarserEnd).toBeNull();
+});

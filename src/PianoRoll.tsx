@@ -17,6 +17,7 @@ import { IconButton } from "./ui";
 import {
   chordNotes,
   chordPitches,
+  chordPlacement,
   patternPosition,
   quantizeNotes,
 } from "./piano";
@@ -65,6 +66,12 @@ function PatternEditor({
     pitches = Array.from({ length: 48 }, (_, i) => top - i),
     width = Math.max(16, pattern.length) * px;
   const playhead = patternPosition(position, pattern.length, clip);
+  const placement = chordPlacement(
+    chordBeat,
+    chordLength,
+    grid,
+    pattern.length,
+  );
   const chord = chordPitches(
     project.key,
     project.scale,
@@ -303,15 +310,13 @@ function PatternEditor({
             aria-label="Chord start beat"
             type="number"
             min={1}
-            max={pattern.length + 1 - grid}
+            max={pattern.length + 1}
             step={grid}
             value={chordBeat}
             onChange={(e) => {
               const value = e.target.valueAsNumber;
               if (Number.isFinite(value))
-                setChordBeat(
-                  Math.max(1, Math.min(pattern.length + 1 - grid, value)),
-                );
+                setChordBeat(Math.max(1, Math.min(pattern.length + 1, value)));
             }}
           />
         </label>
@@ -333,25 +338,18 @@ function PatternEditor({
         </label>
         <button
           className="text-tool"
-          title={chord.map(noteName).join(" · ")}
+          disabled={!placement}
+          title={
+            placement
+              ? chord.map(noteName).join(" · ")
+              : "Pattern full — choose an earlier beat"
+          }
           onClick={() => {
-            const start = Math.max(
-              0,
-              Math.min(
-                pattern.length - grid,
-                Math.round((chordBeat - 1) / grid) * grid,
-              ),
-            );
-            const added = chordNotes(
-              chord,
-              start,
-              Math.min(chordLength, pattern.length - start),
-            );
+            if (!placement) return;
+            const added = chordNotes(chord, placement.start, placement.length);
             change((notes) => notes.push(...added));
             setSelectedNote(added[0].id);
-            setChordBeat(
-              Math.min(pattern.length + 1 - grid, start + chordLength + 1),
-            );
+            setChordBeat(placement.nextBeat);
           }}
         >
           <Plus size={12} />

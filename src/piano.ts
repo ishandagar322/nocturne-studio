@@ -39,6 +39,24 @@ export function chordNotes(pitches: number[], start: number, length: number) {
   return pitches.map((pitch) => n(pitch, start, length, 0.65));
 }
 
+export function chordPlacement(
+  beat: number,
+  duration: number,
+  grid: number,
+  length: number,
+) {
+  // Snap forward: after changing resolution, rounding backward would overlap
+  // the previous chord. At the exclusive end require an explicit earlier beat.
+  const start = Math.max(0, Math.ceil((beat - 1) / grid) * grid);
+  if (start >= length) return null;
+  const clipped = Math.min(duration, length - start);
+  return {
+    start,
+    length: clipped,
+    nextBeat: Math.min(length, Math.ceil((start + clipped) / grid) * grid) + 1,
+  };
+}
+
 // Clip offsets matter for trimmed clips; the playhead must disappear outside
 // the selected clip, rather than falsely looping over an inactive pattern.
 export function patternPosition(

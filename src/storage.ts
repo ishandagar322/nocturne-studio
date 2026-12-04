@@ -66,19 +66,21 @@ export async function saveProject(project: Project) {
     };
   });
   try {
-  const recent = JSON.parse(
-    localStorage.getItem("nocturne-recents") || "[]",
-  ) as { name: string; date: string; project: Project }[];
-  localStorage.setItem(
-    "nocturne-recents",
-    JSON.stringify(
-      [
-        { name: project.name, date: new Date().toISOString(), project },
-        ...recent.filter((x) => x.project.id !== project.id),
-      ].slice(0, 8),
-    ),
-  );
-  } catch { /* Recent metadata must not invalidate a committed IndexedDB save. */ }
+    const recent = JSON.parse(
+      localStorage.getItem("nocturne-recents") || "[]",
+    ) as { name: string; date: string; project: Project }[];
+    localStorage.setItem(
+      "nocturne-recents",
+      JSON.stringify(
+        [
+          { name: project.name, date: new Date().toISOString(), project },
+          ...recent.filter((x) => x.project.id !== project.id),
+        ].slice(0, 8),
+      ),
+    );
+  } catch {
+    /* Recent metadata must not invalidate a committed IndexedDB save. */
+  }
 }
 export async function restoreProject(project?: Project) {
   const p = project || (await read<Project>("projects", "autosave"));
@@ -112,17 +114,20 @@ function migrateIdentity(project: Project) {
   const signature = JSON.stringify(project);
   project.id = uid();
   try {
-  const recent = JSON.parse(
-    localStorage.getItem("nocturne-recents") || "[]",
-  ) as { project: Project }[];
-  let changed = false;
-  for (const entry of recent)
-    if (!entry.project.id && JSON.stringify(entry.project) === signature) {
-      entry.project.id = project.id;
-      changed = true;
-    }
-  if (changed) localStorage.setItem("nocturne-recents", JSON.stringify(recent));
-  } catch { /* Quota/corruption in recents must not block project recovery. */ }
+    const recent = JSON.parse(
+      localStorage.getItem("nocturne-recents") || "[]",
+    ) as { project: Project }[];
+    let changed = false;
+    for (const entry of recent)
+      if (!entry.project.id && JSON.stringify(entry.project) === signature) {
+        entry.project.id = project.id;
+        changed = true;
+      }
+    if (changed)
+      localStorage.setItem("nocturne-recents", JSON.stringify(recent));
+  } catch {
+    /* Quota/corruption in recents must not block project recovery. */
+  }
 }
 export async function projectFile(project: Project) {
   const audio: Record<string, string> = {};

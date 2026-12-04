@@ -513,3 +513,73 @@ test("portable backups preserve48kHz sample positions rather than resampling", a
   expect(result.length).toBe(4800);
   expect(result.peak).toBeCloseTo(0.5, 6);
 });
+test("legacy recovery survives quota failures in optional recent metadata", async ({
+  page,
+}) => {
+  const result = await page.evaluate(async () => {
+    const { createProject, restoreProject, saveProject } = await import(
+      "/tests/harness.ts" as string
+    );
+    const p = createProject(5);
+    p.name = "Keep my actual song";
+    delete p.id;
+    localStorage.setItem(
+      "nocturne-recents",
+      JSON.stringify([{ name: p.name, project: p }]),
+    );
+    const req = indexedDB.open("nocturne-studio", 1);
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      req.onupgradeneeded = () => {
+        req.result.createObjectStore("projects");
+        req.result.createObjectStore("audio");
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("projects", "readwrite");
+      tx.objectStore("projects").put(p, "autosave");
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === "nocturne-recents")
+        throw new DOMException("quota full", "QuotaExceededError");
+      return original.call(this, key, value);
+    };
+    try {
+      const restored = await restoreProject();
+      await saveProject(restored);
+      return { name: restored.name, identity: !!restored.id };
+    } finally {
+      Storage.prototype.setItem = original;
+    }
+  });
+  expect(result).toEqual({ name: "Keep my actual song", identity: true });
+});
+
+test("drum edits extend moved-clip playback and support standalone patterns", async ({
+  page,
+}) => {
+  const result = await page.evaluate(async () => {
+    const { createProject, arrangePatternStep } = await import(
+      "/tests/harness.ts" as string
+    );
+    const p = createProject(5),
+      t = p.tracks[0],
+      pat = t.patterns[0];
+    p.bars = 4;
+    t.clips[0].start = 32;
+    const moved = arrangePatternStep(p, t, pat, 4, 0.25);
+    const bars = p.bars;
+    t.clips = [];
+    const standalone = arrangePatternStep(p, t, pat, 20, 0.25);
+    return { moved, bars, standalone, length: pat.length };
+  });
+  expect(result.moved).toBe(true);
+  expect(result.bars).toBeGreaterThanOrEqual(10);
+  expect(result.standalone).toBe(true);
+  expect(result.length).toBeGreaterThan(20);
+});

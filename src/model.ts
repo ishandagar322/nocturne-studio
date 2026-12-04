@@ -520,16 +520,28 @@ export function arrangePatternStep(
     Math.ceil((at + resolution) / (resolution * 16)) * resolution * 16,
   );
   const clips = track.clips.filter((c) => !c.audio && c.pattern === pattern.id);
-  if (!clips.length) { pattern.length = length; return true; }
+  if (!clips.length) {
+    pattern.length = length;
+    return true;
+  }
   const relative = (c: Clip) => (((at - c.offset) % length) + length) % length;
   const covered = clips.find(
-      (c) =>
-        relative(c) < c.length &&
-        c.start + relative(c) + resolution <= project.beatsPerBar * 256,
-    );
+    (c) =>
+      relative(c) < c.length &&
+      c.start + relative(c) + resolution <= project.beatsPerBar * 256,
+  );
   if (covered) {
     pattern.length = length;
-    project.bars = Math.min(256, Math.max(project.bars, Math.ceil((covered.start + relative(covered) + resolution) / project.beatsPerBar)));
+    project.bars = Math.min(
+      256,
+      Math.max(
+        project.bars,
+        Math.ceil(
+          (covered.start + relative(covered) + resolution) /
+            project.beatsPerBar,
+        ),
+      ),
+    );
     return true;
   }
   const candidates = clips.toSorted(

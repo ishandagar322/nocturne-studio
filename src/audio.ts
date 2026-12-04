@@ -1,5 +1,5 @@
 import { isDrum, scales } from "./model";
-import type { Project, Sound, Track } from "./model";
+import type { Effect, Project, Sound, Track } from "./model";
 
 type Ctx = AudioContext | OfflineAudioContext;
 export const audioAssets = new Map<string, AudioBuffer>();
@@ -244,13 +244,38 @@ function curve(amount: number, kind: string) {
 type Channel = {
   input: GainNode;
   gain: GainNode;
+  mute: GainNode;
   pan: StereoPannerNode;
   analyser?: AnalyserNode;
   filter: BiquadFilterNode;
   send?: GainNode;
   nodes: AudioNode[];
-  modulation: OscillatorNode[];
+  destination: GainNode;
+  inserts: ReturnType<AudioEngine["insertChain"]>;
 };
+const insertKey = (effects: Effect[]) =>
+  JSON.stringify(effects.map(({ id, type, enabled }) => [id, type, enabled]));
+
+// A compressor has attack time and cannot guarantee a sample-peak ceiling.
+// Reduce the whole stereo master by one gain, never hard-clip individual samples.
+export function protectMaster(buffer: AudioBuffer) {
+  let peak = 0;
+  for (let c = 0; c < buffer.numberOfChannels; c++)
+    for (const sample of buffer.getChannelData(c)) {
+      if (!Number.isFinite(sample))
+        throw new Error("The mix contains invalid audio.");
+      peak = Math.max(peak, Math.abs(sample));
+    }
+  const ceiling = 10 ** (-1 / 20);
+  if (peak > ceiling) {
+    const gain = ceiling / peak;
+    for (let c = 0; c < buffer.numberOfChannels; c++) {
+      const data = buffer.getChannelData(c);
+      for (let i = 0; i < data.length; i++) data[i] *= gain;
+    }
+  }
+  return buffer;
+}
 export class AudioEngine {
   ctx: AudioContext | null = null;
   channels = new Map<string, Channel>();
@@ -309,12 +334,8 @@ export class AudioEngine {
       },
       master,
       false,
+      true,
     );
-    // Shared send return is wet-only; suppress the direct branch created by the insert.
-    const sendDelay = ctx.createDelay(0.5);
-    sendDelay.delayTime.value = 0.12;
-    sendDelay.connect(reverb.input);
-    reverb.nodes.push(sendDelay);
     channels.set("send-return", reverb);
     for (const track of project.tracks) {
       const channel = this.channel(
@@ -325,34 +346,77 @@ export class AudioEngine {
       );
       const send = ctx.createGain();
       send.gain.value = track.send ?? 0;
-      channel.pan.connect(send).connect(sendDelay);
+      channel.pan.connect(send).connect(reverb.input);
       channel.send = send;
       channel.nodes.push(send);
       channels.set(track.id, channel);
     }
     return { master, channels };
   }
-  channel(ctx: Ctx, track: Track, master: GainNode, meters: boolean): Channel {
+  channel(
+    ctx: Ctx,
+    track: Track,
+    master: GainNode,
+    meters: boolean,
+    wetOnly = false,
+  ): Channel {
     const input = ctx.createGain(),
       gain = ctx.createGain(),
+      mute = ctx.createGain(),
       pan = ctx.createStereoPanner(),
       filter = ctx.createBiquadFilter(),
-      nodes: AudioNode[] = [input, gain, pan, filter],
-      modulation: OscillatorNode[] = [];
+      nodes: AudioNode[] = [input, gain, mute, pan, filter];
     gain.gain.value = track.volume;
     pan.pan.value = track.pan;
     filter.frequency.value = track.cutoff;
     filter.Q.value = 0.6;
     input.connect(filter);
-    let last: AudioNode = filter;
-    for (const effect of track.effects.filter((e) => e.enabled)) {
-      const a = effect.amount;
+    const inserts = this.insertChain(ctx, track.effects, filter, gain, wetOnly);
+    gain.connect(mute).connect(pan);
+    let analyser: AnalyserNode | undefined;
+    if (meters) {
+      analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      pan.connect(analyser).connect(master);
+    } else pan.connect(master);
+    return {
+      input,
+      gain,
+      mute,
+      pan,
+      analyser,
+      filter,
+      nodes,
+      destination: master,
+      inserts,
+    };
+  }
+  insertChain(
+    ctx: Ctx,
+    effects: Effect[],
+    input: AudioNode,
+    output: AudioNode,
+    wetOnly = false,
+  ) {
+    const nodes: AudioNode[] = [],
+      modulation: OscillatorNode[] = [],
+      updates: ((amount: number, at?: number) => void)[] = [],
+      active = effects.filter((e) => e.enabled);
+    let last = input;
+    const set = (param: AudioParam, value: number, at?: number) => {
+      if (at === undefined) param.value = value;
+      else param.setTargetAtTime(value, at, 0.015);
+    };
+    for (const effect of active) {
+      let update: (amount: number, at?: number) => void;
       if (["Reverb", "Delay", "Chorus", "Flanger"].includes(effect.type)) {
         const dry = ctx.createGain(),
           wet = ctx.createGain(),
           merge = ctx.createGain();
-        dry.gain.value = 1;
-        wet.gain.value = a * 0.65;
+        dry.gain.value = wetOnly ? 0 : 1;
+        const controls: ((a: number, at?: number) => void)[] = [
+          (a, at) => set(wet.gain, a * 0.65, at),
+        ];
         last.connect(dry).connect(merge);
         if (effect.type === "Reverb") {
           const conv = ctx.createConvolver(),
@@ -375,7 +439,9 @@ export class AudioEngine {
               : effect.type === "Chorus"
                 ? 0.02
                 : 0.005;
-          feedback.gain.value = effect.type === "Delay" ? a * 0.55 : 0.15;
+          controls.push((a, at) =>
+            set(feedback.gain, effect.type === "Delay" ? a * 0.55 : 0.15, at),
+          );
           last.connect(delay).connect(wet).connect(merge);
           delay.connect(feedback).connect(delay);
           nodes.push(delay, feedback);
@@ -383,7 +449,7 @@ export class AudioEngine {
             const lfo = ctx.createOscillator(),
               depth = ctx.createGain();
             lfo.frequency.value = effect.type === "Chorus" ? 0.8 : 0.18;
-            depth.gain.value = a * 0.004;
+            controls.push((a, at) => set(depth.gain, a * 0.004, at));
             lfo.connect(depth).connect(delay.delayTime);
             lfo.start();
             modulation.push(lfo);
@@ -392,13 +458,19 @@ export class AudioEngine {
         }
         last = merge;
         nodes.push(dry, wet, merge);
+        update = (a, at) => controls.forEach((control) => control(a, at));
       } else if (["Compressor", "Limiter", "Transient"].includes(effect.type)) {
         const comp = ctx.createDynamicsCompressor();
-        comp.threshold.value =
-          effect.type === "Limiter" ? -a * 16 : -8 - a * 32;
-        comp.ratio.value = effect.type === "Limiter" ? 20 : 2 + a * 8;
         comp.attack.value = effect.type === "Transient" ? 0.05 : 0.005;
-        comp.release.value = 0.08 + a * 0.3;
+        update = (a, at) => {
+          set(
+            comp.threshold,
+            effect.type === "Limiter" ? -a * 16 : -8 - a * 32,
+            at,
+          );
+          set(comp.ratio, effect.type === "Limiter" ? 20 : 2 + a * 8, at);
+          set(comp.release, 0.08 + a * 0.3, at);
+        };
         last.connect(comp);
         last = comp;
         nodes.push(comp);
@@ -408,10 +480,12 @@ export class AudioEngine {
         )
       ) {
         const ws = ctx.createWaveShaper();
-        ws.curve = curve(
-          effect.type === "Saturation" ? a * 0.2 : a,
-          effect.type,
-        );
+        update = (a) => {
+          ws.curve = curve(
+            effect.type === "Saturation" ? a * 0.2 : a,
+            effect.type,
+          );
+        };
         ws.oversample = "2x";
         last.connect(ws);
         last = ws;
@@ -420,7 +494,7 @@ export class AudioEngine {
         const delay = ctx.createDelay(0.1),
           split = ctx.createChannelSplitter(2),
           merge = ctx.createChannelMerger(2);
-        delay.delayTime.value = a * 0.025;
+        update = (a, at) => set(delay.delayTime, a * 0.025, at);
         last.connect(split);
         split.connect(merge, 0, 0);
         split.connect(delay, 0);
@@ -437,15 +511,26 @@ export class AudioEngine {
               : effect.type === "De-esser"
                 ? "peaking"
                 : "lowshelf";
-        eq.frequency.value =
-          effect.type === "Filter"
-            ? 200 + (1 - a) * 17000
-            : effect.type === "De-esser"
-              ? 6500
-              : effect.type === "Phaser"
-                ? 200 + a * 3000
-                : 250;
-        eq.gain.value = effect.type === "De-esser" ? -a * 18 : (a - 0.5) * 24;
+        const controls: ((a: number, at?: number) => void)[] = [
+          (a, at) => {
+            set(
+              eq.frequency,
+              effect.type === "Filter"
+                ? 200 + (1 - a) * 17000
+                : effect.type === "De-esser"
+                  ? 6500
+                  : effect.type === "Phaser"
+                    ? 200 + a * 3000
+                    : 250,
+              at,
+            );
+            set(
+              eq.gain,
+              effect.type === "De-esser" ? -a * 18 : (a - 0.5) * 24,
+              at,
+            );
+          },
+        ];
         eq.Q.value = effect.type === "De-esser" ? 2 : 0.8;
         last.connect(eq);
         last = eq;
@@ -454,26 +539,41 @@ export class AudioEngine {
           const lfo = ctx.createOscillator(),
             depth = ctx.createGain();
           lfo.frequency.value = 0.3;
-          depth.gain.value = a * 1000;
+          controls.push((a, at) => set(depth.gain, a * 1000, at));
           lfo.connect(depth).connect(eq.frequency);
           lfo.start();
           modulation.push(lfo);
           nodes.push(depth);
         }
+        update = (a, at) => controls.forEach((control) => control(a, at));
       }
+      update(effect.amount);
+      updates.push(update);
     }
-    last.connect(gain).connect(pan);
-    let analyser: AnalyserNode | undefined;
-    if (meters) {
-      analyser = ctx.createAnalyser();
-      analyser.fftSize = 256;
-      pan.connect(analyser).connect(master);
-    } else pan.connect(master);
-    return { input, gain, pan, analyser, filter, nodes, modulation };
+    last.connect(output);
+    let amounts = active.map((e) => e.amount);
+    return {
+      key: insertKey(effects),
+      update(next: Effect[]) {
+        const enabled = next.filter((e) => e.enabled);
+        enabled.forEach((e, i) => {
+          if (e.amount !== amounts[i]) updates[i](e.amount, ctx.currentTime);
+        });
+        amounts = enabled.map((e) => e.amount);
+      },
+      dispose() {
+        input.disconnect();
+        modulation.forEach((o) => {
+          o.stop();
+          o.disconnect();
+        });
+        nodes.forEach((node) => node.disconnect());
+      },
+    };
   }
   disposeGraph() {
     for (const c of this.channels.values()) {
-      c.modulation.forEach((o) => o.stop());
+      c.inserts.dispose();
       c.nodes.forEach((n) => n.disconnect());
       c.analyser?.disconnect();
     }
@@ -501,18 +601,38 @@ export class AudioEngine {
     for (const t of project.tracks) {
       const c = this.channels.get(t.id);
       if (c) {
-        c.gain.gain.setTargetAtTime(
-          t.mute || (solo && !t.solo) ? 0 : t.volume,
+        if (c.inserts.key !== insertKey(t.effects)) {
+          c.inserts.dispose();
+          c.inserts = this.insertChain(this.ctx, t.effects, c.filter, c.gain);
+        } else c.inserts.update(t.effects);
+        const destination =
+          t.bus > 0 ? this.channels.get(`bus-${t.bus}`)!.input : this.master;
+        if (destination !== c.destination) {
+          const output = c.analyser ?? c.pan;
+          output.disconnect(c.destination);
+          output.connect(destination);
+          c.destination = destination;
+        }
+        c.mute.gain.setTargetAtTime(
+          t.mute || (solo && !t.solo) ? 0 : 1,
           this.ctx.currentTime,
           0.015,
         );
-        c.pan.pan.setTargetAtTime(t.pan, this.ctx.currentTime, 0.015);
+        // Editing inserts/other channels must not overwrite a scheduled ramp.
+        const automated = t.automation?.points.length
+          ? t.automation.parameter
+          : undefined;
+        if (automated !== "volume")
+          c.gain.gain.setTargetAtTime(t.volume, this.ctx.currentTime, 0.015);
+        if (automated !== "pan")
+          c.pan.pan.setTargetAtTime(t.pan, this.ctx.currentTime, 0.015);
         c.send?.gain.setTargetAtTime(t.send ?? 0, this.ctx.currentTime, 0.015);
-        c.filter.frequency.setTargetAtTime(
-          t.cutoff,
-          this.ctx.currentTime,
-          0.015,
-        );
+        if (automated !== "cutoff")
+          c.filter.frequency.setTargetAtTime(
+            t.cutoff,
+            this.ctx.currentTime,
+            0.015,
+          );
       }
     }
   }
@@ -866,7 +986,9 @@ export class AudioEngine {
       (beat) => ((beat - start) * 60) / p.bpm,
     );
     this.startBeat = oldBeat;
-    return ctx.startRendering();
+    const buffer = await ctx.startRendering();
+    // Stems keep their relative levels; only the final master gets peak protection.
+    return onlyTrack ? buffer : protectMaster(buffer);
   }
 }
 export const engine = new AudioEngine();

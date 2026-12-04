@@ -144,7 +144,7 @@ export default function Sequencer({
                           "Step velocity (1–100)",
                           String(Math.round(note.velocity * 100)),
                         );
-                        if (vel)
+                        if (vel?.trim() && Number.isFinite(Number(vel)))
                           edit((proj) => {
                             const no = proj.tracks
                               .find((x) => x.id === t.id)!

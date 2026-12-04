@@ -80,6 +80,15 @@ function PatternEditor({
   }
   for (const group of velocityGroups.values())
     group.sort((a, b) => a.pitch - b.pitch);
+  // A stacked chord at the last tick needs enough scrollable tail for every
+  // voice's handle. Share this extent with the pitch/velocity scroll views.
+  const contentWidth = Math.max(
+    width,
+    ...Array.from(
+      velocityGroups,
+      ([start, notes]) => start * px + notes.length * 7,
+    ),
+  );
   const selected = pattern.notes.find((n) => n.id === selectedNote);
   const change = (fn: (notes: Note[]) => void) =>
     edit((p) => {
@@ -356,7 +365,10 @@ function PatternEditor({
       >
         <div
           className="piano-surface"
-          style={{ width: width + 56, height: row * pitches.length + 22 }}
+          style={{
+            width: contentWidth + 56,
+            height: row * pitches.length + 22,
+          }}
         >
           <div className="piano-ruler">
             <span>PITCH</span>
@@ -451,7 +463,10 @@ function PatternEditor({
         <div className="velocity-viewport">
           <div
             className="velocity-bars"
-            style={{ width, transform: `translateX(-${scrollX}px)` }}
+            style={{
+              width: contentWidth,
+              transform: `translateX(-${scrollX}px)`,
+            }}
           >
             {pattern.notes.map((no) => (
               <div

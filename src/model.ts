@@ -22,6 +22,8 @@ export type Clip = {
   offset: number;
   pattern: string;
   audio?: string;
+  // Optional upper source bound in seconds, retained when splitting a reverse chop.
+  sourceEnd?: number;
   reverse?: boolean;
   pitch: number;
   speed: number;
@@ -33,6 +35,47 @@ export type Pattern = {
   length: number;
   notes: Note[];
 };
+export function audioClipRegion(clip: Clip, bpm: number, duration: number) {
+  const spb = 60 / bpm,
+    rate = clip.speed * 2 ** (clip.pitch / 12),
+    start = Math.min(duration, Math.max(0, clip.offset * spb)),
+    end = Math.max(
+      start,
+      Math.min(
+        duration,
+        clip.sourceEnd ?? Infinity,
+        start + clip.length * spb * rate,
+      ),
+    );
+  return { start, end, rate };
+}
+
+export function splitClip(
+  clip: Clip,
+  at: number,
+  bpm: number,
+  sourceDuration = Infinity,
+): [Clip, Clip] {
+  const left = { ...clip, length: at - clip.start },
+    right = {
+      ...clip,
+      id: uid(),
+      start: at,
+      length: clip.start + clip.length - at,
+    };
+  if (clip.audio) {
+    const { start, end, rate } = audioClipRegion(clip, bpm, sourceDuration),
+      spb = 60 / bpm;
+    if (clip.reverse) {
+      const boundary = Math.max(start, end - left.length * spb * rate);
+      left.offset = boundary / spb;
+      left.sourceEnd = end;
+      right.offset = start / spb;
+      right.sourceEnd = boundary;
+    } else right.offset = clip.offset + left.length * rate;
+  } else right.offset = clip.offset + left.length;
+  return [left, right];
+}
 export type Track = {
   id: string;
   name: string;
@@ -727,6 +770,8 @@ export function validateProject(value: unknown): value is Project {
             ) &&
             c.start >= 0 &&
             c.length > 0 &&
+            (c.sourceEnd === undefined ||
+              (Number.isFinite(c.sourceEnd) && c.sourceEnd >= 0)) &&
             c.speed > 0 &&
             c.speed <= 4,
         ),

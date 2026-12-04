@@ -2,7 +2,7 @@ import { AudioLines, Play, X } from "lucide-react";
 import { useMemo } from "react";
 import { audioAssets, engine, samplerBuffer, soundBuffer } from "./audio";
 import type { EditorProps } from "./editor-types";
-import { library, noteName, uid } from "./model";
+import { audioClipRegion, library, noteName, uid } from "./model";
 import type { Track } from "./model";
 import { IconButton, Slider, Waveform } from "./ui";
 
@@ -189,14 +189,17 @@ export default function Sampler({
           onClick={() => {
             const buffer = audioAssets.get(clip.audio!);
             if (!buffer) return;
-            const start = Math.min(
-                buffer.duration - 0.001,
-                (clip.offset * 60) / project.bpm,
-              ),
-              end = Math.min(
-                buffer.duration,
-                start + ((clip.length * 60) / project.bpm) * clip.speed,
+            const { start, end } = audioClipRegion(
+              clip,
+              project.bpm,
+              buffer.duration,
+            );
+            if (end <= start) {
+              notify(
+                "This clip is outside its source audio. Choose an audible region.",
               );
+              return;
+            }
             patch((t) => {
               t.sample = {
                 audio: clip.audio!,

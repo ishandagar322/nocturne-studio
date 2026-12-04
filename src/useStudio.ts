@@ -6,7 +6,13 @@ import {
   useState,
 } from "react";
 import { audioAssets, download, engine, soundBuffer } from "./audio";
-import { createProject, instrumentName, makeTrack, uid } from "./model";
+import {
+  createProject,
+  instrumentName,
+  makeTrack,
+  splitClip,
+  uid,
+} from "./model";
 import type { Clip, Project, Sound } from "./model";
 import { projectFile, restoreProject, saveProject } from "./storage";
 import { useToast } from "./useToast";
@@ -345,15 +351,14 @@ export function useStudio() {
         if (action === "split") {
           const at = Math.round(beat.current * 4) / 4,
             original = tr.clips.find((x) => x.id === c.id)!,
-            left = at - c.start;
-          tr.clips.push({
-            ...structuredClone(c),
-            id: uid(),
-            start: at,
-            length: c.length - left,
-            offset: c.offset + left * (c.audio ? c.speed : 1),
-          });
-          original.length = left;
+            [left, right] = splitClip(
+              c,
+              at,
+              p.bpm,
+              c.audio ? audioAssets.get(c.audio)?.duration : undefined,
+            );
+          tr.clips.push(right);
+          Object.assign(original, left);
         }
       });
     },

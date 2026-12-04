@@ -167,24 +167,141 @@ test("zero probability remains silent even for a note whose deterministic hash i
   expect(silent).toBe(true);
 });
 
-test("trimming a long stereo sample evicts old PCM regions while reusing the current chop", async ({ page }) => {
+test("trimming a long stereo sample evicts old PCM regions while reusing the current chop", async ({
+  page,
+}) => {
   const result = await page.evaluate(async () => {
-    const { makeTrack, samplerBuffer, audioAssets } = await import("/tests/harness.ts" as string),
+    const { makeTrack, samplerBuffer, audioAssets } = await import(
+        "/tests/harness.ts" as string
+      ),
       ctx = new OfflineAudioContext(1, 1, 22050),
       raw = ctx.createBuffer(2, 90 * 22050, 22050),
       track = makeTrack("piano");
     audioAssets.set("long-trim", raw);
-    track.sample = { audio: "long-trim", name: "Long", root: 60, start: 0, end: 89, reverse: false };
+    track.sample = {
+      audio: "long-trim",
+      name: "Long",
+      root: 60,
+      start: 0,
+      end: 89,
+      reverse: false,
+    };
     const first = samplerBuffer(ctx, track);
-    for (let i = 1; i <= 4; i++) { track.sample.start = i; samplerBuffer(ctx, track); }
-    const last = samplerBuffer(ctx, track), reused = last === samplerBuffer(ctx, track);
+    for (let i = 1; i <= 4; i++) {
+      track.sample.start = i;
+      samplerBuffer(ctx, track);
+    }
+    const last = samplerBuffer(ctx, track),
+      reused = last === samplerBuffer(ctx, track);
     track.sample.start = 0;
     const evicted = first !== samplerBuffer(ctx, track);
+    const beforeReplacement = samplerBuffer(ctx, track);
     audioAssets.set("long-trim", ctx.createBuffer(2, 90 * 22050, 22050));
-    const invalidated = first !== samplerBuffer(ctx, track);
+    const invalidated = beforeReplacement !== samplerBuffer(ctx, track);
     return { reused, evicted, invalidated };
   });
   expect(result).toEqual({ reused: true, evicted: true, invalidated: true });
+});
+
+for (const reverse of [false, true]) {
+  for (const pitch of [0, 12]) {
+    test(`splitting ${reverse ? "reversed" : "forward"} audio at pitch ${pitch} preserves source order and silent tails`, async ({
+      page,
+    }) => {
+      const errors = await page.evaluate(
+        async ({ reverse, pitch }) => {
+          const { createProject, engine, audioAssets, splitClip } =
+              await import("/tests/harness.ts" as string),
+            ctx = new OfflineAudioContext(1, 1, 22050),
+            raw = ctx.createBuffer(1, 22050, 22050);
+          for (let i = 0; i < raw.length; i++)
+            raw.getChannelData(0)[i] = 0.2 * Math.sin(i * (0.03 + i / 500000));
+          audioAssets.set("split-source", raw);
+          const errors: number[] = [];
+          for (const length of [0.5, 2]) {
+            const p = createProject(5),
+              t = p.tracks[0],
+              clip = t.clips[0];
+            p.bpm = 120;
+            Object.assign(clip, {
+              audio: "split-source",
+              offset: 1,
+              length,
+              reverse,
+              pitch,
+              speed: 1,
+              fade: 0,
+            });
+            const original = (await engine.render(p, 0, 4, 22050))
+              .getChannelData(0)
+              .slice();
+            for (const fraction of [0.25, 0.75]) {
+              t.clips = splitClip(
+                clip,
+                clip.start + length * fraction,
+                p.bpm,
+                raw.duration,
+              );
+              const actual = (
+                await engine.render(p, 0, 4, 22050)
+              ).getChannelData(0);
+              errors.push(
+                actual.reduce(
+                  (sum: number, x: number, i: number) =>
+                    sum + Math.abs(x - original[i]),
+                  0,
+                ) / actual.length,
+              );
+            }
+          }
+          return errors;
+        },
+        { reverse, pitch },
+      );
+      for (const error of errors) expect(error).toBeLessThan(0.001);
+    });
+  }
+}
+
+test("an overlong reversed chop cannot play audio before its source start", async ({
+  page,
+}) => {
+  const peak = await page.evaluate(async () => {
+    const { createProject, engine, audioAssets } = await import(
+        "/tests/harness.ts" as string
+      ),
+      ctx = new OfflineAudioContext(1, 1, 22050),
+      raw = ctx.createBuffer(1, 22050, 22050);
+    raw.getChannelData(0).fill(0.25, 0, 11025);
+    audioAssets.set("excluded-prefix", raw);
+    const p = createProject(5),
+      c = p.tracks[0].clips[0];
+    p.bpm = 120;
+    Object.assign(c, {
+      audio: "excluded-prefix",
+      offset: 1,
+      length: 2,
+      reverse: true,
+    });
+    return (await engine.render(p, 0, 3, 22050))
+      .getChannelData(0)
+      .reduce((max: number, x: number) => Math.max(max, Math.abs(x)), 0);
+  });
+  expect(peak).toBe(0);
+});
+
+test("sampler and timeline share the transposed clip's source bounds", async ({
+  page,
+}) => {
+  const bounds = await page.evaluate(async () => {
+    const { createProject, audioClipRegion } = await import(
+        "/tests/harness.ts" as string
+      ),
+      c = createProject(5).tracks[0].clips[0];
+    Object.assign(c, { offset: 1, length: 1, pitch: 12, speed: 1.5 });
+    return audioClipRegion(c, 120, 10);
+  });
+  expect(bounds).toEqual({ start: 0.5, end: 2, rate: 3 });
 });
 
 test("reversing a nonzero-offset arrangement chop plays only that chop backward", async ({

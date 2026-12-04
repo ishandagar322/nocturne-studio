@@ -1,13 +1,17 @@
-import { isDrum, scales } from "./model";
+import { audioClipRegion, isDrum, scales } from "./model";
 import type { Project, Sound, Track } from "./model";
 
 type Ctx = AudioContext | OfflineAudioContext;
 export const audioAssets = new Map<string, AudioBuffer>();
 const cache = new Map<string, AudioBuffer>();
-const samplerCache = new Map<string, { raw: WeakRef<AudioBuffer>; buffer: AudioBuffer }>();
+const samplerCache = new Map<
+  string,
+  { raw: WeakRef<AudioBuffer>; buffer: AudioBuffer }
+>();
 const samplerCacheLimit = 32 * 1024 * 1024;
 let samplerCacheBytes = 0;
-const bufferBytes = (buffer: AudioBuffer) => buffer.length * buffer.numberOfChannels * 4;
+const bufferBytes = (buffer: AudioBuffer) =>
+  buffer.length * buffer.numberOfChannels * 4;
 export const frequency = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
 function noise(seed: number) {
   let s = seed | 0;
@@ -753,8 +757,11 @@ export class AudioEngine {
           const at = Math.max(clip.start, from),
             isResume = from === this.startBeat || from === 0;
           if (clip.start < from && !isResume) continue;
-          const rate = clip.speed * 2 ** (clip.pitch / 12),
-            regionStart = clip.offset * spb;
+          const {
+            rate,
+            start: regionStart,
+            end: regionEnd,
+          } = audioClipRegion(clip, p.bpm, raw.duration);
           let offset = regionStart + (at - clip.start) * spb * rate;
           let buffer = raw;
           if (clip.reverse) {
@@ -773,22 +780,17 @@ export class AudioEngine {
             }
             buffer = audioAssets.get(id)!;
             // Reverse the chosen chop in place, not an unrelated region of the source.
-            const regionEnd = Math.min(
-              raw.duration,
-              regionStart + clip.length * spb * rate,
-            );
             offset = raw.duration - regionEnd + (at - clip.start) * spb * rate;
           }
-          if (offset >= buffer.duration) continue;
+          const remaining =
+            (regionEnd - regionStart) / rate - (at - clip.start) * spb;
+          if (offset >= buffer.duration || remaining <= 0) continue;
           this.source(
             ctx,
             buffer,
             channel.input,
             Math.max(ctx.currentTime, time(at)),
-            Math.min(
-              (clip.start + clip.length - at) * spb,
-              (buffer.duration - offset) / rate,
-            ),
+            Math.min((clip.start + clip.length - at) * spb, remaining),
             1,
             track,
             rate,

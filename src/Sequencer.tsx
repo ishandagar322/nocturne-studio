@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Play, Plus, Shuffle } from "lucide-react";
 import type { EditorProps } from "./editor-types";
 import { engine } from "./audio";
-import { isDrum, library, makeTrack, n, uid } from "./model";
+import { arrangePatternStep, isDrum, library, makeTrack, n, uid } from "./model";
 import { IconButton } from "./ui";
 export default function Sequencer({
   project,
@@ -165,13 +165,10 @@ export default function Sequencer({
                         const pat = targetTrack.patterns.find(
                           (x) => x.id === p.id,
                         )!;
-                        pat.length = Math.max(
-                          pat.length,
-                          (page + 1) * steps * resolution,
-                        );
                         if (note)
                           pat.notes = pat.notes.filter((n) => n.id !== note.id);
                         else {
+                          if (!arrangePatternStep(proj, targetTrack, pat, at, resolution, clip?.id)) { notify('No room for this step within the arranged clips. Move or extend a clip first (maximum 256 bars).'); return; }
                           const no = n(
                             t.instrument === "808" ? 33 + project.key : 42,
                             at,
@@ -179,31 +176,6 @@ export default function Sequencer({
                             0.8,
                           );
                           pat.notes.push(no);
-                          const arranged =
-                            targetTrack.clips.find(
-                              (c) =>
-                                c.id === clip?.id &&
-                                !c.audio &&
-                                c.pattern === pat.id,
-                            ) ||
-                            targetTrack.clips.find(
-                              (c) => !c.audio && c.pattern === pat.id,
-                            );
-                          if (arranged)
-                            arranged.length = Math.max(
-                              arranged.length,
-                              at + resolution - arranged.offset,
-                            );
-                          proj.bars = Math.max(
-                            proj.bars,
-                            Math.ceil(
-                              Math.max(
-                                ...targetTrack.clips.map(
-                                  (c) => c.start + c.length,
-                                ),
-                              ) / proj.beatsPerBar,
-                            ),
-                          );
                           setSelectedNote(no.id);
                         }
                       });

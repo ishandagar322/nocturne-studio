@@ -505,3 +505,21 @@ export function validateProject(value: unknown): value is Project {
     p.loopEnd > p.loopStart
   );
 }
+// Pattern edits may grow arrangement coverage, but never overlap a neighboring clip
+// or move the project outside its supported 256-bar range.
+export function arrangePatternStep(project: Project, track: Track, pattern: Pattern, at: number, resolution: number, selectedClip?: string) {
+  const length = Math.max(pattern.length, Math.ceil((at + resolution) / (resolution * 16)) * resolution * 16);
+  const clips = track.clips.filter(c => !c.audio && c.pattern === pattern.id);
+  const relative = (c: Clip) => ((at - c.offset) % length + length) % length;
+  if (clips.some(c => relative(c) < c.length && c.start + relative(c) < project.beatsPerBar * 256)) { pattern.length = length; return true; }
+  const candidates = clips.toSorted((a, b) => Number(b.id === selectedClip) - Number(a.id === selectedClip) || b.start - a.start);
+  for (const c of candidates) {
+    const required = relative(c) + resolution;
+    const nextStart = Math.min(project.beatsPerBar * 256, ...track.clips.filter(other => other.id !== c.id && other.start >= c.start + c.length).map(other => other.start));
+    if (c.start + required > nextStart) continue;
+    c.length = Math.max(c.length, required); pattern.length = length;
+    project.bars = Math.min(256, Math.max(project.bars, Math.ceil((c.start + c.length) / project.beatsPerBar)));
+    return true;
+  }
+  return false;
+}

@@ -219,7 +219,7 @@ test("IndexedDB and portable project backups recover actual audio plus mixer and
       pan: recovered.tracks[0].pan,
       automation: portable.tracks[0].automation.parameter,
       valid,
-      fileAudio: audioAssets.get("test-asset")?.getChannelData(0)[100],
+      fileAudio: audioAssets.get(portable.tracks[0].clips[0].audio)?.getChannelData(0)[100],
     };
   });
   expect(result).toMatchObject({

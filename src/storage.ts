@@ -1,5 +1,5 @@
-import { audioAssets, engine, wav } from "./audio";
-import { validateProject } from "./model";
+import { audioAssets, wav } from "./audio";
+import { uid, validateProject } from "./model";
 import type { Project } from "./model";
 
 function db(): Promise<IDBDatabase> {
@@ -123,13 +123,20 @@ export async function openProject(file: File) {
     throw new Error("This is not a valid Nocturne project.");
   const audio =
     (value as Project & { audio?: Record<string, string> }).audio || {};
-  for (const [id, data] of Object.entries(audio)) {
+  const ids = new Set(value.tracks.flatMap(t => t.clips.flatMap(c => c.audio ? [c.audio] : [])));
+  const imported = new Map<string, { id: string; buffer: AudioBuffer }>();
+  const context = new OfflineAudioContext(1, 1, 44100);
+  for (const id of ids) {
+    const data = audio[id];
     if (typeof data !== "string" || !data.startsWith("data:audio/wav;base64,"))
       throw new Error("Invalid audio data in project.");
     const binary = atob(data.split(",")[1]),
       arr = Uint8Array.from(binary, (c) => c.charCodeAt(0));
-    await engine.importAudio(new Blob([arr]), id);
+    imported.set(id, { id: uid(), buffer: await context.decodeAudioData(arr.buffer) });
   }
+  // Commit only after every asset has decoded. Imported IDs never enter the shared namespace.
+  for (const t of value.tracks) for (const c of t.clips) if (c.audio) c.audio = imported.get(c.audio)!.id;
+  for (const { id, buffer } of imported.values()) audioAssets.set(id, buffer);
   delete (value as Project & { audio?: unknown }).audio;
   return value;
 }

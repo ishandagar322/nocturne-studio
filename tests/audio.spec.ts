@@ -574,12 +574,17 @@ test("drum edits extend moved-clip playback and support standalone patterns", as
     t.clips[0].start = 32;
     const moved = arrangePatternStep(p, t, pat, 4, 0.25);
     const bars = p.bars;
+    t.clips.push({ ...t.clips[0], id: "late-copy", start: 64 });
+    const copy = arrangePatternStep(p, t, pat, 4, 0.25, "late-copy");
+    const copyBars = p.bars;
     t.clips = [];
     const standalone = arrangePatternStep(p, t, pat, 20, 0.25);
-    return { moved, bars, standalone, length: pat.length };
+    return { moved, bars, copy, copyBars, standalone, length: pat.length };
   });
   expect(result.moved).toBe(true);
   expect(result.bars).toBeGreaterThanOrEqual(10);
+  expect(result.copy).toBe(true);
+  expect(result.copyBars).toBeGreaterThanOrEqual(18);
   expect(result.standalone).toBe(true);
   expect(result.length).toBeGreaterThan(20);
 });

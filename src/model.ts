@@ -525,20 +525,23 @@ export function arrangePatternStep(
     return true;
   }
   const relative = (c: Clip) => (((at - c.offset) % length) + length) % length;
-  const covered = clips.find(
+  const covered = clips.filter(
     (c) =>
       relative(c) < c.length &&
       c.start + relative(c) + resolution <= project.beatsPerBar * 256,
   );
-  if (covered) {
+  if (covered.length) {
     pattern.length = length;
     project.bars = Math.min(
       256,
       Math.max(
         project.bars,
-        Math.ceil(
-          (covered.start + relative(covered) + resolution) /
-            project.beatsPerBar,
+        Math.max(
+          ...covered.map((c) =>
+            Math.ceil(
+              (c.start + relative(c) + resolution) / project.beatsPerBar,
+            ),
+          ),
         ),
       ),
     );

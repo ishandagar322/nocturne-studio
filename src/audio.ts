@@ -4,6 +4,10 @@ import type { Project, Sound, Track } from "./model";
 type Ctx = AudioContext | OfflineAudioContext;
 export const audioAssets = new Map<string, AudioBuffer>();
 const cache = new Map<string, AudioBuffer>();
+const samplerCache = new Map<string, { raw: WeakRef<AudioBuffer>; buffer: AudioBuffer }>();
+const samplerCacheLimit = 32 * 1024 * 1024;
+let samplerCacheBytes = 0;
+const bufferBytes = (buffer: AudioBuffer) => buffer.length * buffer.numberOfChannels * 4;
 export const frequency = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
 function noise(seed: number) {
   let s = seed | 0;
@@ -282,7 +286,16 @@ export function samplerBuffer(ctx: BaseAudioContext, track: Track) {
       Math.max(start + 1, Math.ceil(sample.end * raw.sampleRate)),
     ),
     key = `sampler-${sample.audio}-${start}-${end}-${sample.reverse}`;
-  if (cache.has(key)) return cache.get(key)!;
+  const cached = samplerCache.get(key);
+  if (cached) {
+    samplerCache.delete(key);
+    samplerCacheBytes -= bufferBytes(cached.buffer);
+    if (cached.raw.deref() === raw) {
+      samplerCache.set(key, cached);
+      samplerCacheBytes += bufferBytes(cached.buffer);
+      return cached.buffer;
+    }
+  }
   const buffer = ctx.createBuffer(
     raw.numberOfChannels,
     end - start,
@@ -292,8 +305,16 @@ export function samplerBuffer(ctx: BaseAudioContext, track: Track) {
     const region = raw.getChannelData(c).slice(start, end);
     buffer.copyToChannel(sample.reverse ? region.reverse() : region, c);
   }
-  if (cache.size > 400) cache.delete(cache.keys().next().value!);
-  cache.set(key, buffer);
+  const bytes = bufferBytes(buffer);
+  if (bytes <= samplerCacheLimit) {
+    while (samplerCacheBytes + bytes > samplerCacheLimit) {
+      const oldest = samplerCache.keys().next().value!;
+      samplerCacheBytes -= bufferBytes(samplerCache.get(oldest)!.buffer);
+      samplerCache.delete(oldest);
+    }
+    samplerCache.set(key, { raw: new WeakRef(raw), buffer });
+    samplerCacheBytes += bytes;
+  }
   return buffer;
 }
 

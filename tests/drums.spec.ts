@@ -167,6 +167,26 @@ test("zero probability remains silent even for a note whose deterministic hash i
   expect(silent).toBe(true);
 });
 
+test("trimming a long stereo sample evicts old PCM regions while reusing the current chop", async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { makeTrack, samplerBuffer, audioAssets } = await import("/tests/harness.ts" as string),
+      ctx = new OfflineAudioContext(1, 1, 22050),
+      raw = ctx.createBuffer(2, 90 * 22050, 22050),
+      track = makeTrack("piano");
+    audioAssets.set("long-trim", raw);
+    track.sample = { audio: "long-trim", name: "Long", root: 60, start: 0, end: 89, reverse: false };
+    const first = samplerBuffer(ctx, track);
+    for (let i = 1; i <= 4; i++) { track.sample.start = i; samplerBuffer(ctx, track); }
+    const last = samplerBuffer(ctx, track), reused = last === samplerBuffer(ctx, track);
+    track.sample.start = 0;
+    const evicted = first !== samplerBuffer(ctx, track);
+    audioAssets.set("long-trim", ctx.createBuffer(2, 90 * 22050, 22050));
+    const invalidated = first !== samplerBuffer(ctx, track);
+    return { reused, evicted, invalidated };
+  });
+  expect(result).toEqual({ reused: true, evicted: true, invalidated: true });
+});
+
 test("reversing a nonzero-offset arrangement chop plays only that chop backward", async ({
   page,
 }) => {

@@ -304,6 +304,15 @@ test("sampler and timeline share the transposed clip's source bounds", async ({
   expect(bounds).toEqual({ start: 0.5, end: 2, rate: 3 });
 });
 
+test("reverse split source bounds stay aligned after a tempo change", async ({ page }) => {
+  const regions = await page.evaluate(async () => {
+    const { createProject, splitClip, audioClipRegion } = await import("/tests/harness.ts" as string), c = createProject(5).tracks[0].clips[0];
+    Object.assign(c, { audio: "source", offset: 2, length: 2, reverse: true });
+    return splitClip(c, 1, 120, 10).map((part) => audioClipRegion(part, 60, 10));
+  });
+  expect(regions).toEqual([{ start: 3, end: 4, rate: 1 }, { start: 2, end: 3, rate: 1 }]);
+});
+
 test("offline sampler notes share an oversized chop rather than multiplying PCM", async ({ page }) => {
   const result = await page.evaluate(async () => {
     const { createProject, audioAssets, engine, n } = await import("/tests/harness.ts" as string),

@@ -22,7 +22,7 @@ export type Clip = {
   offset: number;
   pattern: string;
   audio?: string;
-  // Optional upper source bound in seconds, retained when splitting a reverse chop.
+  // Optional upper source bound in beats (same units as offset), retained on reverse splits.
   sourceEnd?: number;
   reverse?: boolean;
   pitch: number;
@@ -43,7 +43,7 @@ export function audioClipRegion(clip: Clip, bpm: number, duration: number) {
       start,
       Math.min(
         duration,
-        clip.sourceEnd ?? Infinity,
+        clip.sourceEnd === undefined ? Infinity : clip.sourceEnd * spb,
         start + clip.length * spb * rate,
       ),
     );
@@ -69,9 +69,9 @@ export function splitClip(
     if (clip.reverse) {
       const boundary = Math.max(start, end - left.length * spb * rate);
       left.offset = boundary / spb;
-      left.sourceEnd = end;
+      left.sourceEnd = end / spb;
       right.offset = start / spb;
-      right.sourceEnd = boundary;
+      right.sourceEnd = boundary / spb;
     } else right.offset = clip.offset + left.length * rate;
   } else right.offset = clip.offset + left.length;
   return [left, right];

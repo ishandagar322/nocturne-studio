@@ -14,7 +14,21 @@ import type { EditorProps } from "./editor-types";
 import { n, noteName, scales, uid } from "./model";
 import type { Note } from "./model";
 import { IconButton } from "./ui";
-export default function PianoRoll({
+import {
+  chordNotes,
+  chordPitches,
+  patternPosition,
+  quantizeNotes,
+} from "./piano";
+import "./PianoRoll.css";
+
+export default function PianoRoll(props: EditorProps) {
+  return (
+    <PatternEditor key={`${props.track.id}-${props.pattern.id}`} {...props} />
+  );
+}
+
+function PatternEditor({
   project,
   track,
   pattern,
@@ -28,14 +42,44 @@ export default function PianoRoll({
     [locked, setLocked] = useState(true),
     [tool, setTool] = useState("draw"),
     [scrollX, setScrollX] = useState(0),
-    [octave, setOctave] = useState(0);
+    [octave, setOctave] = useState(0),
+    [degree, setDegree] = useState(0),
+    [seventh, setSeventh] = useState(false),
+    [inversion, setInversion] = useState(0),
+    [chordBeat, setChordBeat] = useState(1),
+    [chordLength, setChordLength] = useState(4),
+    [anchor] = useState(() =>
+      Math.min(
+        114,
+        Math.ceil(
+          Math.max(60, ...pattern.notes.map((note) => note.pitch)) / 12,
+        ) *
+          12 +
+          6,
+      ),
+    );
   const scroll = useRef<HTMLDivElement>(null),
     px = 50,
     row = 18;
-  const maxPitch = Math.max(60, ...pattern.notes.map((n) => n.pitch)),
-    top = Math.min(108, Math.ceil(maxPitch / 12) * 12 + 6) + octave * 12,
-    pitches = Array.from({ length: 30 }, (_, i) => top - i),
+  const top = Math.max(47, Math.min(127, anchor + octave * 12)),
+    pitches = Array.from({ length: 48 }, (_, i) => top - i),
     width = Math.max(16, pattern.length) * px;
+  const playhead = patternPosition(position, pattern.length, clip);
+  const chord = chordPitches(
+    project.key,
+    project.scale,
+    degree % (scales[project.scale] || scales.Minor).length,
+    seventh,
+    inversion,
+  );
+  const velocityGroups = new Map<number, Note[]>();
+  for (const note of pattern.notes) {
+    const group = velocityGroups.get(note.start) || [];
+    group.push(note);
+    velocityGroups.set(note.start, group);
+  }
+  for (const group of velocityGroups.values())
+    group.sort((a, b) => a.pitch - b.pitch);
   const selected = pattern.notes.find((n) => n.id === selectedNote);
   const change = (fn: (notes: Note[]) => void) =>
     edit((p) => {
@@ -58,7 +102,13 @@ export default function PianoRoll({
       start = Math.max(0, Math.floor((e.clientX - r.left) / px / grid) * grid),
       raw = top - Math.floor((e.clientY - r.top) / row),
       pitch = locked ? nearestScale(raw, project.key, project.scale) : raw;
-    const no = n(pitch, start, grid === 0.25 ? 0.5 : grid, 0.75);
+    if (start >= pattern.length) return;
+    const no = n(
+      pitch,
+      start,
+      Math.min(pattern.length - start, grid === 0.25 ? 0.5 : grid),
+      0.75,
+    );
     change((notes) => notes.push(no));
     setSelectedNote(no.id);
     void engine.preview(track.instrument, pitch, 0.22);
@@ -96,9 +146,9 @@ export default function PianoRoll({
         change((notes) => {
           const no = notes.find((z) => z.id === note.id)!;
           if (resize)
-            no.length = Math.max(
-              grid,
-              Math.min(pattern.length - no.start, no.length + dx),
+            no.length = Math.min(
+              pattern.length - no.start,
+              Math.max(grid, no.length + dx),
             );
           else {
             no.start = Math.max(
@@ -144,7 +194,7 @@ export default function PianoRoll({
             value={grid}
             onChange={(e) => setGrid(+e.target.value)}
           >
-            <option value="1">1/4 beat</option>
+            <option value="1">1/4 note</option>
             <option value={0.5}>1/8 note</option>
             <option value={0.25}>1/16 note</option>
             <option value={0.125}>1/32 note</option>
@@ -161,11 +211,7 @@ export default function PianoRoll({
           <button
             className="text-tool"
             onClick={() =>
-              change((notes) =>
-                notes.forEach((n) => {
-                  n.start = Math.round(n.start / grid) * grid;
-                }),
-              )
+              change((notes) => quantizeNotes(notes, grid, pattern.length))
             }
           >
             <WandSparkles size={12} />
@@ -199,41 +245,109 @@ export default function PianoRoll({
             value={octave}
             onChange={(e) => setOctave(+e.target.value)}
           >
-            {[-2, -1, 0, 1, 2].map((o) => (
+            {[-4, -3, -2, -1, 0, 1, 2, 3, 4].map((o) => (
               <option key={o} value={o}>
                 {o > 0 ? "+" : ""}
                 {o} oct
               </option>
             ))}
           </select>
-          <button
-            className="text-tool"
-            title="Add a root-position chord at the playhead"
-            onClick={() => {
-              const start = Math.max(
-                0,
-                Math.floor((position - (clip?.start || 0)) % pattern.length),
-              );
-              change((notes) =>
-                [0, 2, 4].forEach((d) =>
-                  notes.push(
-                    n(
-                      48 +
-                        project.key +
-                        (scales[project.scale] || scales.Minor)[d],
-                      start,
-                      2,
-                      0.65,
-                    ),
-                  ),
-                ),
-              );
-            }}
-          >
-            <Plus size={12} />
-            Chord
-          </button>
         </div>
+      </div>
+      <div className="chord-toolbar">
+        <strong>Chord help</strong>
+        <select
+          aria-label="Chord degree"
+          value={degree % (scales[project.scale] || scales.Minor).length}
+          onChange={(e) => setDegree(+e.target.value)}
+        >
+          {(scales[project.scale] || scales.Minor).map((_, i) => (
+            <option key={i} value={i}>
+              {i + 1} ·{" "}
+              {noteName(chordPitches(project.key, project.scale, i)[0]).replace(
+                /\d+$/,
+                "",
+              )}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Chord voicing"
+          value={inversion}
+          onChange={(e) => setInversion(+e.target.value)}
+        >
+          <option value={0}>Root position</option>
+          <option value={1}>1st inversion</option>
+          <option value={2}>2nd inversion</option>
+        </select>
+        <label>
+          <input
+            type="checkbox"
+            checked={seventh}
+            onChange={(e) => setSeventh(e.target.checked)}
+          />
+          7th
+        </label>
+        <label>
+          Beat{" "}
+          <input
+            aria-label="Chord start beat"
+            type="number"
+            min={1}
+            max={pattern.length + 1 - grid}
+            step={grid}
+            value={chordBeat}
+            onChange={(e) => {
+              const value = e.target.valueAsNumber;
+              if (Number.isFinite(value))
+                setChordBeat(
+                  Math.max(1, Math.min(pattern.length + 1 - grid, value)),
+                );
+            }}
+          />
+        </label>
+        <label>
+          Length{" "}
+          <input
+            aria-label="Chord length in beats"
+            type="number"
+            min={grid}
+            max={pattern.length}
+            step={grid}
+            value={chordLength}
+            onChange={(e) => {
+              const value = e.target.valueAsNumber;
+              if (Number.isFinite(value))
+                setChordLength(Math.max(grid, Math.min(pattern.length, value)));
+            }}
+          />
+        </label>
+        <button
+          className="text-tool"
+          title={chord.map(noteName).join(" · ")}
+          onClick={() => {
+            const start = Math.max(
+              0,
+              Math.min(
+                pattern.length - grid,
+                Math.round((chordBeat - 1) / grid) * grid,
+              ),
+            );
+            const added = chordNotes(
+              chord,
+              start,
+              Math.min(chordLength, pattern.length - start),
+            );
+            change((notes) => notes.push(...added));
+            setSelectedNote(added[0].id);
+            setChordBeat(
+              Math.min(pattern.length + 1 - grid, start + chordLength + 1),
+            );
+          }}
+        >
+          <Plus size={12} />
+          Chord
+        </button>
       </div>
       <div
         className="piano-scroll"
@@ -321,16 +435,14 @@ export default function PianoRoll({
                   <i onPointerDown={(e) => drag(e, no, true)} />
                 </div>
               ))}
-            <div
-              className="piano-playhead"
-              style={{
-                left:
-                  Math.max(
-                    0,
-                    (position - (clip?.start || 0)) % pattern.length,
-                  ) * px,
-              }}
-            />
+            {playhead !== null && (
+              <div
+                className="piano-playhead"
+                style={{
+                  left: playhead * px,
+                }}
+              />
+            )}
           </div>
         </div>
       </div>
@@ -344,16 +456,43 @@ export default function PianoRoll({
             {pattern.notes.map((no) => (
               <div
                 key={no.id}
+                role="slider"
+                tabIndex={0}
+                aria-label={`${noteName(no.pitch)} velocity at beat ${no.start + 1}`}
+                aria-valuemin={1}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(no.velocity * 100)}
+                title={`${noteName(no.pitch)} · ${Math.round(no.velocity * 100)}%`}
                 className={selectedNote === no.id ? "selected" : ""}
                 style={
                   {
-                    left: no.start * px,
+                    left:
+                      no.start * px +
+                      velocityGroups.get(no.start)!.indexOf(no) * 7,
                     height: no.velocity * 38,
+                    zIndex: selectedNote === no.id ? 2 : 1,
                     "--track": track.color,
                   } as React.CSSProperties
                 }
+                onFocus={() => setSelectedNote(no.id)}
+                onKeyDown={(e) => {
+                  if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+                  e.preventDefault();
+                  change((notes) => {
+                    const note = notes.find((n) => n.id === no.id);
+                    if (note)
+                      note.velocity = Math.max(
+                        0.01,
+                        Math.min(
+                          1,
+                          note.velocity + (e.key === "ArrowUp" ? 0.01 : -0.01),
+                        ),
+                      );
+                  });
+                }}
                 onPointerDown={(e) => {
                   setSelectedNote(no.id);
+                  const bar = e.currentTarget;
                   const y = e.clientY;
                   let velocity = no.velocity;
                   const move = (event: PointerEvent) => {
@@ -361,8 +500,7 @@ export default function PianoRoll({
                       0.05,
                       Math.min(1, no.velocity + (y - event.clientY) / 45),
                     );
-                    (e.target as HTMLElement).style.height =
-                      `${velocity * 38}px`;
+                    bar.style.height = `${velocity * 38}px`;
                   };
                   const end = () => {
                     window.removeEventListener("pointermove", move);
@@ -388,12 +526,19 @@ export default function PianoRoll({
                 aria-label="Selected note length"
                 type="number"
                 min=".125"
-                max="16"
+                max={pattern.length - selected.start}
                 step=".125"
                 value={+selected.length.toFixed(3)}
                 onChange={(e) =>
+                  Number.isFinite(e.target.valueAsNumber) &&
                   patchNote((n) => {
-                    n.length = Math.max(0.125, +e.target.value);
+                    n.length = Math.max(
+                      0.001,
+                      Math.min(
+                        pattern.length - n.start,
+                        Math.max(0.125, e.target.valueAsNumber),
+                      ),
+                    );
                   })
                 }
               />
@@ -407,6 +552,7 @@ export default function PianoRoll({
                 max="100"
                 value={Math.round(selected.velocity * 100)}
                 onChange={(e) =>
+                  Number.isFinite(e.target.valueAsNumber) &&
                   patchNote((n) => {
                     n.velocity = Math.max(
                       0.01,
@@ -425,6 +571,7 @@ export default function PianoRoll({
                 max="100"
                 value={Math.round(selected.probability * 100)}
                 onChange={(e) =>
+                  Number.isFinite(e.target.valueAsNumber) &&
                   patchNote((n) => {
                     n.probability = Math.max(
                       0,

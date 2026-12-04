@@ -1,0 +1,43 @@
+.chord-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 5px 12px;
+  background: var(--surface);
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  font-size: 10px;
+}
+.chord-toolbar strong {
+  color: var(--accent);
+  font-weight: 500;
+}
+.chord-toolbar label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.chord-toolbar select,
+.chord-toolbar input {
+  font-size: 10px;
+  padding: 3px;
+}
+.chord-toolbar input[type="number"] {
+  width: 45px;
+}
+.chord-toolbar input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+.piano-editor .velocity-bars > div {
+  width: 5px;
+}
+.piano-editor .velocity-bars > div::before {
+  left: 0;
+  width: 5px;
+}
+.piano-editor .velocity-bars > div:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}

@@ -1,3 +1,37 @@
+.tuning-modes,
+.tuning-preview {
+  display: flex;
+  gap: 6px;
+  margin: 9px 0;
+}
+.tuning-modes button {
+  flex: 1;
+  padding: 9px 6px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+}
+.tuning-modes button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.tuning-modes small {
+  display: block;
+  margin-top: 4px;
+  font-size: 10px;
+}
+.tuning-target {
+  display: block;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.tuning-preview .secondary-button {
+  flex: 1;
+  padding: 8px 5px;
+  font-size: 11px;
+}
 .clip-trim-start {
   position: absolute;
   left: 0;

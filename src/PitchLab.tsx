@@ -105,6 +105,7 @@ export default function PitchLab({
       source.buffer = audio;
       source.connect(ctx.destination);
       source.onended = () => {
+        engine.sources.delete(source);
         source.disconnect();
         if (playback.current === source) {
           playback.current = null;
@@ -112,6 +113,7 @@ export default function PitchLab({
         }
       };
       playback.current = source;
+      engine.sources.add(source);
       setAudition(kind);
       source.start();
     } catch (error) {

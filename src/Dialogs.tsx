@@ -26,7 +26,7 @@ export function ExportDialog({
     [bits, setBits] = useState(24),
     [sampleRate, setSampleRate] = useState(44100),
     [bitrate, setBitrate] = useState(320),
-    [range, setRange] = useState("loop"),
+    [range, setRange] = useState(project.loop ? "loop" : "song"),
     [stems, setStems] = useState(false),
     [busy, setBusy] = useState("");
   const start = range === "loop" ? project.loopStart : 0,

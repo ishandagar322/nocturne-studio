@@ -33,6 +33,7 @@ export function useStudio() {
     stream = useRef<MediaStream | null>(null),
     graphKey = useRef(""),
     micStart = useRef(0);
+  const recordingOwner = useRef<Project | null>(null);
   const { toast, notify } = useToast();
   useLayoutEffect(() => {
     current.current = project;
@@ -403,6 +404,7 @@ export function useStudio() {
     return () => window.removeEventListener("keydown", keydown);
   }, [togglePlay, undo, redo, clipAction, save, selectedNote, edit, modal]);
   const load = (p: Project) => {
+    if (recordingOwner.current) { notify('Finish the current take before changing projects.'); return false; }
     stop();
     history.current.push(current.current);
     future.current = [];
@@ -412,12 +414,14 @@ export function useStudio() {
     setSelectedClip("");
     setSelectedNote("");
     setModal("");
+    return true;
   };
   const newProject = (index: number) => {
-    load(createProject(index));
-    notify(`${templatesName(index)} is ready. Press Space to play.`);
+    if (load(createProject(index))) notify(`${templatesName(index)} is ready. Press Space to play.`);
   };
   const startRecording = async (device: string, countIn: boolean) => {
+    if (recordingOwner.current) return;
+    recordingOwner.current = current.current;
     try {
       const media = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -475,6 +479,8 @@ export function useStudio() {
           notify(
             "The recording could not be decoded. Try another browser or input device.",
           );
+        } finally {
+          recordingOwner.current = null;
         }
       };
       recorder.current = rec;
@@ -486,6 +492,7 @@ export function useStudio() {
       await engine.play(recordingProject, start);
       setPlaying(true);
     } catch (error) {
+      recordingOwner.current = null;
       stream.current?.getTracks().forEach((t) => t.stop());
       notify(
         error instanceof DOMException && error.name === "NotAllowedError"

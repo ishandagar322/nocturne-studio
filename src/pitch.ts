@@ -12,6 +12,7 @@ export function detectPitch(buffer: AudioBuffer): PitchFrame[] {
     if (energy / (size / 2) < 0.00015) continue;
     let best = 0,
       bestLag = 0;
+    const scores = new Float64Array(size / 2 + 1);
     for (
       let lag = Math.floor(sr / 1100);
       lag < Math.min(size / 2, sr / 70);
@@ -24,16 +25,26 @@ export function detectPitch(buffer: AudioBuffer): PitchFrame[] {
         total += data[offset + i] ** 2 + data[offset + i + lag] ** 2;
       }
       const confidence = 1 - diff / (total + 1e-9);
+      scores[lag] = confidence;
+      // Find the first full autocorrelation peak, not its rising shoulder.
+      if (best > 0.85 && confidence < best && lag > bestLag) break;
       if (confidence > best) {
         best = confidence;
         bestLag = lag;
-        if (best > 0.96) break;
       }
     }
+    const left = scores[bestLag - 1],
+      right = scores[bestLag + 1],
+      denominator = left - 2 * best + right;
+    const refinedLag =
+      bestLag +
+      (Number.isFinite(denominator) && Math.abs(denominator) > 1e-9
+        ? Math.max(-0.5, Math.min(0.5, (0.5 * (left - right)) / denominator))
+        : 0);
     if (best > 0.7)
       frames.push({
         time: offset / sr,
-        midi: 69 + 12 * Math.log2(sr / bestLag / 440),
+        midi: 69 + 12 * Math.log2(sr / refinedLag / 440),
         confidence: best,
       });
   }

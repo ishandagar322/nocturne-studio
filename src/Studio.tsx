@@ -48,6 +48,8 @@ import Instrument from "./Instrument";
 import PitchLab from "./PitchLab";
 import Generator from "./Generator";
 import Inspector from "./Inspector";
+import RepeatSectionDialog from "./RepeatSectionDialog";
+import { repeatSection } from "./repeatSection";
 import { ExportDialog, RecordDialog, Guide } from "./Dialogs";
 import { IconButton, Meter, Modal } from "./ui";
 import "./App.css";
@@ -92,6 +94,14 @@ export default function Studio() {
       () => !localStorage.getItem("nocturne-intro-dismissed"),
     ),
     [metro, setMetro] = useState(false);
+  const [dismissedEmpty, setDismissedEmpty] = useState("");
+  const empty = project.tracks.every((t) =>
+    t.clips.every(
+      (c) =>
+        !c.audio && !t.patterns.find((p) => p.id === c.pattern)?.notes.length,
+    ),
+  );
+  const showEmpty = empty && dismissedEmpty !== (project.id || project.name);
   const audioInput = useRef<HTMLInputElement>(null),
     midiInput = useRef<HTMLInputElement>(null),
     projectInput = useRef<HTMLInputElement>(null);
@@ -446,26 +456,51 @@ export default function Studio() {
           </IconButton>
         </div>
       </div>
-      {intro && (
+      {(showEmpty || intro) && (
         <div className="welcome-strip">
           <div className="welcome-icon">
             <Headphones size={19} />
           </div>
           <div>
-            <strong>Something great starts with a little curiosity.</strong>
+            <strong>
+              {empty
+                ? "Your canvas is quiet. Let’s add your first sound."
+                : "Something great starts with a little curiosity."}
+            </strong>
             <span>
-              Press play to hear your first session. Every note is yours to
-              change.
+              {empty
+                ? "Draw notes in Piano roll, make an idea, or open Channel rack and add a drum kit."
+                : "Press play to hear your first session. Every note is yours to change."}
             </span>
           </div>
-          <button onClick={() => setModal("templates")}>
-            Explore starter sessions
-            <ChevronRight size={14} />
-          </button>
+          {empty ? (
+            <div className="empty-start-actions">
+              <button
+                className="small-button"
+                onClick={() => {
+                  setPanel("generate");
+                  setPanelHeight(Math.min(520, window.innerHeight - 260));
+                }}
+              >
+                Make an idea <Sparkles size={14} />
+              </button>
+              <button
+                className="small-button"
+                onClick={() => setPanel("drums")}
+              >
+                Start with drums <Grid3X3 size={14} />
+              </button>
+            </div>
+          ) : (
+            <button onClick={() => setModal("templates")}>
+              Explore starter sessions <ChevronRight size={14} />
+            </button>
+          )}
           <IconButton
             label="Dismiss welcome"
             onClick={() => {
               setIntro(false);
+              setDismissedEmpty(project.id || project.name);
               localStorage.setItem("nocturne-intro-dismissed", "true");
             }}
           >
@@ -505,6 +540,7 @@ export default function Studio() {
             onClipAction={s.clipAction}
             auto={automation}
             setAuto={setAutomation}
+            repeatSection={() => setModal("repeatSection")}
           />
           <div
             className="panel-resizer"
@@ -864,6 +900,23 @@ export default function Studio() {
       )}
       {modal === "export" && (
         <ExportDialog project={project} close={closeModal} notify={notify} />
+      )}
+      {modal === "repeatSection" && (
+        <RepeatSectionDialog
+          project={project}
+          clip={clip}
+          close={closeModal}
+          apply={(options) => {
+            s.stop();
+            edit((p) => {
+              repeatSection(p, options);
+            });
+            closeModal();
+            notify(
+              `Section repeated across all tracks. Loop off — press Play to hear the whole song.`,
+            );
+          }}
+        />
       )}
       {modal === "record" && (
         <RecordDialog

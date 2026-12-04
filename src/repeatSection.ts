@@ -29,6 +29,20 @@ export function sectionSummary(project: Project, options: SectionRepeat) {
   const intersects = (clip: Clip) =>
     clip.start < end && clip.start + clip.length > start;
   const tracks = project.tracks.filter((track) => track.clips.some(intersects));
+  // The playback model cannot represent independent fades or sustained MIDI at
+  // newly sliced edges. Require whole clips rather than silently changing sound.
+  if (
+    tracks.some((track) =>
+      track.clips.some(
+        (clip) =>
+          intersects(clip) &&
+          (clip.start < start || clip.start + clip.length > end),
+      ),
+    )
+  )
+    throw new Error(
+      "A clip crosses a section edge. Widen the bar range to include the whole clip.",
+    );
   if (
     tracks.some(
       (track) =>
@@ -68,31 +82,13 @@ export function repeatSection(project: Project, options: SectionRepeat) {
   const { start, end } = summary;
   const length = end - start;
   const added = length * options.copies;
-  const fragment = (clip: Clip, from: number, to: number): Clip => ({
-    ...clip,
-    id: uid(),
-    start: from,
-    length: to - from,
-    offset: clip.offset + (from - clip.start) * (clip.audio ? clip.speed : 1),
-  });
-
   for (const track of project.tracks) {
-    const source = track.clips
-      .filter((c) => c.start < end && c.start + c.length > start)
-      .map((c) =>
-        fragment(
-          c,
-          Math.max(c.start, start),
-          Math.min(c.start + c.length, end),
-        ),
-      );
-    const existing = track.clips.flatMap((clip) => {
-      if (clip.start >= end) return [{ ...clip, start: clip.start + added }];
-      if (clip.start + clip.length <= end) return [clip];
-      const tail = fragment(clip, end, clip.start + clip.length);
-      tail.start += added;
-      return [{ ...clip, length: end - clip.start }, tail];
-    });
+    const source = track.clips.filter(
+      (c) => c.start < end && c.start + c.length > start,
+    );
+    const existing = track.clips.map((clip) =>
+      clip.start >= end ? { ...clip, start: clip.start + added } : clip,
+    );
     for (let copy = 0; copy < options.copies; copy++)
       for (const clip of source)
         existing.push({

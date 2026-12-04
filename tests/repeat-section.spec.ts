@@ -64,7 +64,7 @@ test("repeating a beat copies every lane with unique clips and audible music in 
   for (const energy of result.energies) expect(energy).toBeGreaterThan(0.00001);
 });
 
-test("inserting a partial section preserves later material, audio offsets, markers and automation", async ({
+test("inserting a section preserves later material, audio settings, markers and automation", async ({
   page,
 }) => {
   const result = await page.evaluate(async () => {
@@ -79,7 +79,17 @@ test("inserting a partial section preserves later material, audio offsets, marke
       audio: "test-audio",
       speed: 2,
       offset: 3,
+      pitch: 12,
+      fade: 0.5,
+      start: 4,
+      length: 8,
     };
+    track.clips.push({
+      ...track.clips[0],
+      id: "at-boundary",
+      start: 12,
+      length: 4,
+    });
     track.clips.push({ ...track.clips[0], id: "later", start: 24, length: 4 });
     track.automation = {
       parameter: "volume",
@@ -111,6 +121,10 @@ test("inserting a partial section preserves later material, audio offsets, marke
           id: string;
         }) => ({ start, length, offset, id }),
       ),
+      audioUnchanged: track.clips.every(
+        (c: { speed: number; pitch: number; fade: number }) =>
+          c.speed === 2 && c.pitch === 12 && c.fade === 0.5,
+      ),
       markers: project.markers,
       points: track.automation.points,
       loopStart: project.loopStart,
@@ -125,12 +139,13 @@ test("inserting a partial section preserves later material, audio offsets, marke
       offset,
     })),
   ).toEqual([
-    { start: 0, length: 12, offset: 3 },
-    { start: 12, length: 8, offset: 11 },
-    { start: 20, length: 4, offset: 27 },
+    { start: 4, length: 8, offset: 3 },
+    { start: 12, length: 8, offset: 3 },
+    { start: 20, length: 4, offset: 3 },
     { start: 32, length: 4, offset: 3 },
   ]);
   expect(result.clips.at(-1)?.id).toBe("later");
+  expect(result.audioUnchanged).toBe(true);
   expect(result.markers).toEqual([
     { beat: 0, name: "Intro" },
     { beat: 12, name: "Verse" },
@@ -142,6 +157,46 @@ test("inserting a partial section preserves later material, audio offsets, marke
   expect(result.loopStart).toBe(24);
   expect(result.loopEnd).toBe(40);
   expect(result.valid).toBe(true);
+});
+
+test("section edges cannot slice sustained MIDI, transposed audio or faded recordings", async ({
+  page,
+}) => {
+  const outcomes = await page.evaluate(async () => {
+    const { createProject, n } = await import("/tests/harness.ts" as string);
+    const { repeatSection } = await import("/src/repeatSection.ts" as string);
+    return ["midi", "pitched", "faded"].flatMap((kind) =>
+      [1, 2].map((from) => {
+        const project = createProject(5),
+          track = project.tracks[0];
+        track.patterns[0].notes = [n(60, 0, 16)];
+        if (kind !== "midi")
+          Object.assign(track.clips[0], {
+            audio: "asset",
+            pitch: 12,
+            speed: 2,
+            fade: 0.5,
+          });
+        const before = JSON.stringify(project);
+        let message = "";
+        try {
+          repeatSection(project, {
+            from,
+            through: from === 1 ? 2 : 4,
+            copies: 1,
+            name: "Verse",
+          });
+        } catch (e) {
+          message = (e as Error).message;
+        }
+        return { kind, message, unchanged: before === JSON.stringify(project) };
+      }),
+    );
+  });
+  for (const outcome of outcomes) {
+    expect(outcome.message, outcome.kind).toContain("whole clip");
+    expect(outcome.unchanged).toBe(true);
+  }
 });
 
 test("empty, invalid and oversized repeats fail without changing the project", async ({

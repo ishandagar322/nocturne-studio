@@ -122,10 +122,10 @@ export default function RepeatSectionDialog({
           )}
         </div>
         <p className="modal-note">
-          All track clips and automation in these bars are repeated together.
-          Notes stay linked: edit a pattern to update its copies. Loop playback
-          turns off so you can hear your whole song. Undo reverses this in one
-          step.
+          Choose whole clips; widen the range if a clip crosses either edge. All
+          track clips and automation in these bars are repeated together. Notes
+          stay linked: edit a pattern to update its copies. Loop playback turns
+          off so you can hear your whole song. Undo reverses this in one step.
         </p>
         <button
           className="primary-button full"

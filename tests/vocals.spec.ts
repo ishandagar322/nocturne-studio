@@ -30,20 +30,22 @@ test("phrase comp keeps original takes, surrounding edits and source offsets", a
       speed: 1,
       pitch: 0,
     };
-    t.clips = [structuredClone(a)];
+    const midi = { ...a, id: "keep-midi", audio: undefined, start: 8, length: 4 };
+    t.clips = [structuredClone(a), midi];
     t.takes = [a, b];
     compTake(t, b, 8, 12);
-    const first = t.clips.map((c: typeof a) => ({
+    const first = t.clips.filter((c: typeof a) => c.audio).map((c: typeof a) => ({
       start: c.start,
       length: c.length,
       offset: c.offset,
       audio: c.audio,
     }));
-    const id = t.clips[1].id;
+    const id = t.clips.find((c: typeof a) => c.audio === "second").id;
     compTake(t, a, 8, 12);
     return {
       first,
-      second: t.clips[1],
+      second: t.clips.find((c: typeof a) => c.id === id),
+      midi: t.clips.find((c: typeof a) => c.id === "keep-midi"),
       id,
       takes: t.takes,
       valid: validateProject(p),
@@ -58,6 +60,7 @@ test("phrase comp keeps original takes, surrounding edits and source offsets", a
   expect(result.second.id).toBe(result.id);
   expect(result.takes).toHaveLength(2);
   expect(result.takes[0].length).toBe(12);
+  expect(result.midi).toMatchObject({ start: 8, length: 4 });
   expect(result.valid).toBe(true);
 });
 

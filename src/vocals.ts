@@ -28,6 +28,7 @@ export function compTake(track: Track, take: Clip, start: number, end: number) {
   );
   if (selected) phrase.id = selected.id;
   track.clips = track.clips.flatMap((clip) => {
+    if (!clip.audio) return [clip];
     const clipEnd = clip.start + clip.length;
     if (clipEnd <= start || clip.start >= end) return [clip];
     return [

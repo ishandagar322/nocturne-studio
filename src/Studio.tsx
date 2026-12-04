@@ -705,7 +705,7 @@ export default function Studio() {
           const file = e.target.files?.[0];
           if (file)
             try {
-              if (s.load(await openProject(file)))
+              if (await s.changeProject(() => openProject(file)))
                 notify("Project opened with all included audio.");
             } catch (error) {
               notify(
@@ -811,8 +811,7 @@ export default function Studio() {
                 <button
                   key={i}
                   onClick={async () => {
-                    const p = await restoreProject(r.project);
-                    if (p) s.load(p);
+                    try { await s.changeProject(() => restoreProject(r.project)); } catch { notify('Could not recover this project. Try a downloaded backup.'); }
                   }}
                 >
                   <Music2 size={20} />

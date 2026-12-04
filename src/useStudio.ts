@@ -34,6 +34,7 @@ export function useStudio() {
     graphKey = useRef(""),
     micStart = useRef(0);
   const recordingOwner = useRef<Project | null>(null);
+  const projectLoading = useRef(false);
   const { toast, notify } = useToast();
   useLayoutEffect(() => {
     current.current = project;
@@ -69,7 +70,7 @@ export function useStudio() {
     }
   };
   const undo = useCallback(() => {
-    if (recordingOwner.current) {
+    if (recordingOwner.current || projectLoading.current) {
       notify("Finish the current take before using history.");
       return;
     }
@@ -82,7 +83,7 @@ export function useStudio() {
     }
   }, [notify]);
   const redo = useCallback(() => {
-    if (recordingOwner.current) {
+    if (recordingOwner.current || projectLoading.current) {
       notify("Finish the current take before using history.");
       return;
     }
@@ -416,8 +417,8 @@ export function useStudio() {
     return () => window.removeEventListener("keydown", keydown);
   }, [togglePlay, undo, redo, clipAction, save, selectedNote, edit, modal]);
   const load = (p: Project) => {
-    if (recordingOwner.current) {
-      notify("Finish the current take before changing projects.");
+    if (recordingOwner.current || projectLoading.current) {
+      notify("Finish the current take or project load before changing projects.");
       return false;
     }
     stop();
@@ -431,12 +432,18 @@ export function useStudio() {
     setModal("");
     return true;
   };
+  const changeProject = async (readProject: () => Promise<Project | undefined>) => {
+    if (recordingOwner.current || projectLoading.current) { notify('Finish the current take or project load before opening a project.'); return false; }
+    projectLoading.current = true;
+    try { const p = await readProject(); projectLoading.current = false; return p ? load(p) : false; }
+    finally { projectLoading.current = false; }
+  };
   const newProject = (index: number) => {
     if (load(createProject(index)))
       notify(`${templatesName(index)} is ready. Press Space to play.`);
   };
   const startRecording = async (device: string, countIn: boolean) => {
-    if (recordingOwner.current) return;
+    if (recordingOwner.current || projectLoading.current) { notify('Wait for the current take or project load to finish.'); return; }
     recordingOwner.current = current.current;
     try {
       const media = await navigator.mediaDevices.getUserMedia({
@@ -555,6 +562,7 @@ export function useStudio() {
     clipAction,
     save,
     load,
+    changeProject,
     newProject,
     startRecording,
     finishRecording,

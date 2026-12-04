@@ -167,7 +167,7 @@ export function useStudio() {
       project.bpm,
       project.loopStart,
       project.loopEnd,
-      project.tracks.map((t) => [t.id, t.bus, t.effects]),
+      project.tracks.map((t) => t.id),
     ]);
     if (graphKey.current && graphKey.current !== key && engine.playing) {
       const pos = engine.position();

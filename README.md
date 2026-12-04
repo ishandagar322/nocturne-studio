@@ -43,6 +43,8 @@ This is a working browser studio, not yet a commercial-DAW replacement. Presets 
 
 Effects are lightweight creative processors: EQ currently provides a low shelf, the de-esser is a fixed sibilance-band cut, and gating/transient processing are simplified. Granular pitch/time processing may introduce artifacts and does not preserve formants. Library loop tempo matching initially uses tape speed, changing pitch; the clip inspector can render pitch-independent time stretching.
 
+Live insert amounts update without restarting playback; insert changes rebuild only that track's processors, and bus routing keeps playing sources connected. The shared ambience send is wet-only. Master WAV/MP3 renders above −1 dBFS sample peak receive a single stereo-linked gain reduction before encoding (quiet mixes are unchanged). This prevents encoder clipping without flattening transients; it is not true-peak or loudness normalization. Stems retain their relative levels and are not individually normalized.
+
 Not implemented: advanced take-lane comping/alignment, formant control, transparent realtime pitch correction, automatic key/tempo/chord detection, arbitrary automation targets/curves, plugin hosting, external MIDI devices, custom shortcuts, FLAC, cloud collaboration, or disk streaming. Group labels are not nested groups; actual shared level control uses buses. Recording latency depends on the browser/device; there is no automatic compensation. Large projects can use substantial CPU/RAM. Download a project backup before clearing browser storage. No service worker is registered.
 
 ## Architecture and deployment

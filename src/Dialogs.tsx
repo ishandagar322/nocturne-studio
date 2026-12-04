@@ -77,7 +77,7 @@ export function ExportDialog({
   return (
     <Modal
       title="Let your music out."
-      subtitle="Render the same instruments, effects, and mix you hear in your session."
+      subtitle="Render your instruments, effects, and mix. Master peaks above −1 dBFS are reduced cleanly without clipping."
       close={busy ? () => {} : close}
     >
       <div className="export-form">

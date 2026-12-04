@@ -46,9 +46,9 @@ export default function Sequencer({
             value={resolution}
             onChange={(e) => setResolution(+e.target.value)}
           >
-            <option value=".5">1/8</option>
-            <option value=".25">1/16</option>
-            <option value=".125">1/32</option>
+            <option value={0.5}>1/8</option>
+            <option value={0.25}>1/16</option>
+            <option value={0.125}>1/32</option>
           </select>
           <select
             aria-label="Sequencer page"

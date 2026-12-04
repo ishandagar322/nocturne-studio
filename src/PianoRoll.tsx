@@ -145,9 +145,9 @@ export default function PianoRoll({
             onChange={(e) => setGrid(+e.target.value)}
           >
             <option value="1">1/4 beat</option>
-            <option value=".5">1/8 note</option>
-            <option value=".25">1/16 note</option>
-            <option value=".125">1/32 note</option>
+            <option value={0.5}>1/8 note</option>
+            <option value={0.25}>1/16 note</option>
+            <option value={0.125}>1/32 note</option>
           </select>
           <IconButton
             label="Lock notes to musical scale"

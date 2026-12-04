@@ -10,6 +10,7 @@ import { createProject, instrumentName, makeTrack, uid } from "./model";
 import type { Clip, Project, Sound } from "./model";
 import { projectFile, restoreProject, saveProject } from "./storage";
 import { useToast } from "./useToast";
+import { clipRate, compTake } from "./vocals";
 
 export function useStudio() {
   const [project, setProject] = useState<Project>(() => createProject(0)),
@@ -96,11 +97,21 @@ export function useStudio() {
     }
   }, [notify]);
   const stop = useCallback(() => {
+    if (recorder.current?.state === "recording") recorder.current.stop();
+    setRecording(false);
     engine.stop();
     setPlaying(false);
     setPosition(0);
+    beat.current = 0;
   }, []);
   const togglePlay = useCallback(async () => {
+    if (recorder.current?.state === "recording") {
+      recorder.current.stop();
+      setRecording(false);
+      engine.stop();
+      setPlaying(false);
+      return;
+    }
     try {
       if (engine.playing) {
         const p = engine.position();
@@ -122,6 +133,10 @@ export function useStudio() {
     }
   }, [notify]);
   const seek = (value: number) => {
+    if (recordingOwner.current) {
+      notify("Finish the take before moving the playhead.");
+      return;
+    }
     setPosition(value);
     beat.current = value;
     if (engine.playing) void engine.play(current.current, value);
@@ -351,7 +366,7 @@ export function useStudio() {
             id: uid(),
             start: at,
             length: c.length - left,
-            offset: c.offset + left * (c.audio ? c.speed : 1),
+            offset: c.offset + left * (c.audio ? clipRate(c) : 1),
           });
           original.length = left;
         }
@@ -456,12 +471,30 @@ export function useStudio() {
     if (load(createProject(index)))
       notify(`${templatesName(index)} is ready. Press Space to play.`);
   };
-  const startRecording = async (device: string, countIn: boolean) => {
+  const startRecording = async (
+    device: string,
+    countIn: boolean,
+    targetId = "",
+  ) => {
     if (recordingOwner.current || projectLoading.current) {
       notify("Wait for the current take or project load to finish.");
       return;
     }
     recordingOwner.current = current.current;
+    const owner = current.current,
+      bpm = owner.bpm,
+      start = beat.current,
+      target = owner.tracks.find((t) => t.id === targetId);
+    if (
+      (!target && owner.tracks.length >= 128) ||
+      start >= 256 * owner.beatsPerBar
+    ) {
+      recordingOwner.current = null;
+      notify(
+        "Choose an existing vocal track or move the playhead inside the 256-bar recording range.",
+      );
+      return;
+    }
     try {
       const media = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -473,7 +506,6 @@ export function useStudio() {
       });
       stream.current = media;
       await engine.init();
-      const start = beat.current;
       engine.stop();
       setPlaying(false);
       setModal("");
@@ -481,7 +513,7 @@ export function useStudio() {
         notify("Count-in: 4 beats…");
         for (let i = 0; i < 4; i++) {
           void engine.preview("rim", i === 0 ? 84 : 72, 0.05);
-          await new Promise((r) => setTimeout(r, 60_000 / current.current.bpm));
+          await new Promise((r) => setTimeout(r, 60_000 / bpm));
         }
       }
       const rec = new MediaRecorder(media),
@@ -498,23 +530,51 @@ export function useStudio() {
               new Blob(chunks, { type: rec.mimeType }),
               id,
             ),
-            t = makeTrack("grand", current.current.tracks.length);
-          t.name = `Vocal take ${current.current.tracks.filter((x) => x.name.startsWith("Vocal take")).length + 1}`;
-          t.clips[0] = {
-            ...t.clips[0],
-            name: t.name,
-            audio: id,
-            start,
-            length: (buffer.duration * current.current.bpm) / 60,
-            fade: 0.015,
-          };
-          t.effects = [
-            { id: uid(), type: "Compressor", amount: 0.35, enabled: true },
-          ];
-          edit((p) => p.tracks.push(t));
-          select(t.id, t.clips[0].id);
+            t = target || makeTrack("grand", current.current.tracks.length),
+            take: Clip = {
+              ...t.clips[0],
+              id: uid(),
+              name: `Take ${(t.takes?.length || 0) + 1}`,
+              pattern: t.patterns[0].id,
+              audio: id,
+              start,
+              length: Math.min(
+                (buffer.duration * bpm) / 60,
+                256 * owner.beatsPerBar - start,
+              ),
+              offset: 0,
+              pitch: 0,
+              speed: 1,
+              reverse: false,
+              fade: 0.015,
+            };
+          let phraseId = "";
+          edit((p) => {
+            let tr = p.tracks.find((x) => x.id === t.id);
+            if (!tr) {
+              tr = t;
+              tr.name = `Vocals ${p.tracks.filter((x) => x.takes).length + 1}`;
+              tr.clips = [];
+              tr.effects = [
+                { id: uid(), type: "Compressor", amount: 0.35, enabled: true },
+              ];
+              p.tracks.push(tr);
+            }
+            tr.takes ||= structuredClone(tr.clips.filter((c) => c.audio));
+            tr.takes.push(take);
+            phraseId = compTake(tr, take, start, start + take.length)!.id;
+            p.bars = Math.max(
+              p.bars,
+              Math.ceil((start + take.length) / p.beatsPerBar),
+            );
+          });
+          select(t.id, phraseId);
+          beat.current = start;
+          setPosition(start);
           setPanel("pitch");
-          notify("Take captured. Your recording is stored locally.");
+          notify(
+            "Take captured. Choose phrases from earlier takes in the Inspector.",
+          );
         } catch {
           notify(
             "The recording could not be decoded. Try another browser or input device.",
@@ -528,10 +588,21 @@ export function useStudio() {
       micStart.current = Date.now();
       setRecordSeconds(0);
       setRecording(true);
-      const recordingProject = { ...current.current, loop: false };
+      const recordingProject = {
+        ...current.current,
+        loop: false,
+        tracks: current.current.tracks.map((t) =>
+          t.id === targetId ? { ...t, mute: true, solo: false } : t,
+        ),
+      };
       await engine.play(recordingProject, start);
       setPlaying(true);
     } catch (error) {
+      if (recorder.current?.state === "recording") {
+        recorder.current.onstop = null;
+        recorder.current.stop();
+      }
+      setRecording(false);
       recordingOwner.current = null;
       stream.current?.getTracks().forEach((t) => t.stop());
       notify(

@@ -784,7 +784,7 @@ export class AudioEngine {
             isResume = from === this.startBeat || from === 0;
           if (clip.start < from && !isResume) continue;
           const rate = clip.speed * 2 ** (clip.pitch / 12),
-            offset = clip.offset * spb + (at - clip.start) * spb * clip.speed;
+            offset = clip.offset * spb + (at - clip.start) * spb * rate;
           let buffer = raw;
           if (clip.reverse) {
             const id = `reverse-${clip.audio}`;

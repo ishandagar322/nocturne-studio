@@ -1,0 +1,164 @@
+import { expect, test } from "@playwright/test";
+
+test.beforeEach(async ({ page }) => {
+  await page.goto("/tests/harness.html");
+});
+
+test("phrase comp keeps original takes, surrounding edits and source offsets", async ({
+  page,
+}) => {
+  const result = await page.evaluate(async () => {
+    const { createProject, compTake, validateProject } = await import(
+      "/tests/harness.ts" as string
+    );
+    const p = createProject(5),
+      t = p.tracks[0];
+    const a = {
+      ...t.clips[0],
+      audio: "first",
+      start: 4,
+      length: 12,
+      offset: 2,
+      speed: 1.5,
+      pitch: 12,
+    };
+    const b = {
+      ...a,
+      id: "take-two",
+      audio: "second",
+      offset: 0,
+      speed: 1,
+      pitch: 0,
+    };
+    t.clips = [structuredClone(a)];
+    t.takes = [a, b];
+    compTake(t, b, 8, 12);
+    const first = t.clips.map((c: typeof a) => ({
+      start: c.start,
+      length: c.length,
+      offset: c.offset,
+      audio: c.audio,
+    }));
+    const id = t.clips[1].id;
+    compTake(t, a, 8, 12);
+    return {
+      first,
+      second: t.clips[1],
+      id,
+      takes: t.takes,
+      valid: validateProject(p),
+    };
+  });
+  expect(result.first).toEqual([
+    { start: 4, length: 4, offset: 2, audio: "first" },
+    { start: 8, length: 4, offset: 0 + 4, audio: "second" },
+    { start: 12, length: 4, offset: 26, audio: "first" },
+  ]);
+  expect(result.second.offset).toBe(14);
+  expect(result.second.id).toBe(result.id);
+  expect(result.takes).toHaveLength(2);
+  expect(result.takes[0].length).toBe(12);
+  expect(result.valid).toBe(true);
+});
+
+test("pitch region follows trimmed, sped-up and reversed phrase, not the full source", async ({
+  page,
+}) => {
+  const result = await page.evaluate(async () => {
+    const { createProject, vocalRegion, transformAudio } = await import(
+      "/tests/harness.ts" as string
+    );
+    const p = createProject(5),
+      clip = {
+        ...p.tracks[0].clips[0],
+        start: 8,
+        length: 2,
+        offset: 2,
+        speed: 2,
+        pitch: 0,
+      };
+    const b = new AudioBuffer({
+      length: 44100 * 6,
+      sampleRate: 44100,
+      numberOfChannels: 1,
+    });
+    const d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = i / d.length;
+    const region = vocalRegion(b, clip, 120),
+      reverse = vocalRegion(b, { ...clip, reverse: true }, 120),
+      rendered = transformAudio(region, 1, 0);
+    return {
+      duration: region.duration,
+      first: region.getChannelData(0)[0],
+      last: region.getChannelData(0).at(-1),
+      reverse: reverse.getChannelData(0)[0],
+      renderedDuration: rendered.duration,
+    };
+  });
+  expect(result.duration).toBe(1);
+  expect(result.first).toBeCloseTo(1 / 6, 4);
+  expect(result.last).toBeCloseTo(3 / 6, 3);
+  expect(result.reverse).toBeCloseTo(5 / 6, 3);
+  expect(result.renderedDuration).toBe(1);
+});
+
+test("archived vocal takes survive portable backup and local recovery without playing together", async ({
+  page,
+}) => {
+  const result = await page.evaluate(async () => {
+    const {
+      createProject,
+      audioAssets,
+      projectFile,
+      openProject,
+      saveProject,
+      restoreProject,
+      engine,
+    } = await import("/tests/harness.ts" as string);
+    const p = createProject(5),
+      t = p.tracks[0];
+    t.clips = [{ ...t.clips[0], audio: "active", length: 2, fade: 0 }];
+    t.takes = [{ ...t.clips[0], id: "archived", audio: "inactive" }];
+    for (const [id, level] of [
+      ["active", 0.1],
+      ["inactive", 0.8],
+    ] as const) {
+      const b = new AudioBuffer({
+        length: 44100,
+        sampleRate: 44100,
+        numberOfChannels: 1,
+      });
+      for (let i = 0; i < b.length; i++)
+        b.getChannelData(0)[i] =
+          level * Math.sin((i * 440 * 2 * Math.PI) / 44100);
+      audioAssets.set(id, b);
+    }
+    await saveProject(p);
+    audioAssets.delete("inactive");
+    const restored = await restoreProject(p),
+      local = audioAssets.has("inactive");
+    const backup = await projectFile(restored),
+      imported = await openProject(new File([backup], "takes.nocturne"));
+    const original = await engine.render(imported, 0, 2, 22050);
+    imported.tracks[0].takes = [];
+    const withoutTakes = await engine.render(imported, 0, 2, 22050);
+    return {
+      local,
+      stored: !!audioAssets.get(
+        JSON.parse(await backup.text()).tracks[0].takes[0].audio,
+      ),
+      imported: !!audioAssets.get(imported.tracks[0].clips[0].audio),
+      difference: original
+        .getChannelData(0)
+        .reduce(
+          (sum: number, value: number, i: number) =>
+            sum + Math.abs(value - withoutTakes.getChannelData(0)[i]),
+          0,
+        ),
+    };
+  });
+  expect(result.local).toBe(true);
+  expect(result.stored).toBe(true);
+  expect(result.imported).toBe(true);
+  expect(result.difference).toBeLessThan(0.0001);
+});

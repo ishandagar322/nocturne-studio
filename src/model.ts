@@ -47,6 +47,7 @@ export type Track = {
   effects: Effect[];
   patterns: Pattern[];
   clips: Clip[];
+  takes?: Clip[];
   group: string;
   bus: number;
   send?: number;
@@ -486,6 +487,21 @@ export function validateProject(value: unknown): value is Project {
             ),
         ) &&
         Array.isArray(t.clips) &&
+        (t.takes === undefined ||
+          (Array.isArray(t.takes) &&
+            t.takes.length <= 2048 &&
+            t.takes.every(
+              (c) =>
+                typeof c.audio === "string" &&
+                [c.start, c.length, c.offset, c.pitch, c.speed].every(
+                  Number.isFinite,
+                ) &&
+                c.start >= 0 &&
+                c.length > 0 &&
+                c.offset >= 0 &&
+                c.speed > 0 &&
+                c.speed <= 4,
+            ))) &&
         t.clips.length <= 2048 &&
         t.clips.every(
           (c) =>

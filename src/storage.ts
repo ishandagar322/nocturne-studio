@@ -37,7 +37,9 @@ export async function saveProject(project: Project) {
   const d = await db();
   const ids = new Set(
     project.tracks.flatMap((t) =>
-      t.clips.flatMap((c) => (c.audio ? [c.audio] : [])),
+      [...t.clips, ...(t.takes || [])].flatMap((c) =>
+        c.audio ? [c.audio] : [],
+      ),
     ),
   );
   const tx = d.transaction(["projects", "audio"], "readwrite");
@@ -87,7 +89,11 @@ export async function restoreProject(project?: Project) {
   if (!p || !validateProject(p)) return undefined;
   migrateIdentity(p);
   const ids = new Set(
-    p.tracks.flatMap((t) => t.clips.flatMap((c) => (c.audio ? [c.audio] : []))),
+    p.tracks.flatMap((t) =>
+      [...t.clips, ...(t.takes || [])].flatMap((c) =>
+        c.audio ? [c.audio] : [],
+      ),
+    ),
   );
   // Restoring does not unlock playback or request microphone permission.
   for (const id of ids) {
@@ -133,7 +139,9 @@ export async function projectFile(project: Project) {
   const audio: Record<string, string> = {};
   const ids = new Set(
     project.tracks.flatMap((t) =>
-      t.clips.flatMap((c) => (c.audio ? [c.audio] : [])),
+      [...t.clips, ...(t.takes || [])].flatMap((c) =>
+        c.audio ? [c.audio] : [],
+      ),
     ),
   );
   for (const id of ids)
@@ -154,7 +162,7 @@ export async function projectFile(project: Project) {
     }, 0);
   if (estimate > PROJECT_FILE_LIMIT) throw sizeError();
   for (const t of project.tracks)
-    for (const c of t.clips)
+    for (const c of [...t.clips, ...(t.takes || [])])
       if (c.audio && audioAssets.has(c.audio) && !audio[c.audio]) {
         const blob = wav(audioAssets.get(c.audio)!, 24);
         audio[c.audio] = await new Promise<string>((resolve, reject) => {
@@ -182,7 +190,9 @@ export async function openProject(file: File) {
     (value as Project & { audio?: Record<string, string> }).audio || {};
   const ids = new Set(
     value.tracks.flatMap((t) =>
-      t.clips.flatMap((c) => (c.audio ? [c.audio] : [])),
+      [...t.clips, ...(t.takes || [])].flatMap((c) =>
+        c.audio ? [c.audio] : [],
+      ),
     ),
   );
   const imported = new Map<string, { id: string; buffer: AudioBuffer }>();
@@ -199,7 +209,8 @@ export async function openProject(file: File) {
   }
   // Commit only after every asset has decoded. Imported IDs never enter the shared namespace.
   for (const t of value.tracks)
-    for (const c of t.clips) if (c.audio) c.audio = imported.get(c.audio)!.id;
+    for (const c of [...t.clips, ...(t.takes || [])])
+      if (c.audio) c.audio = imported.get(c.audio)!.id;
   for (const { id, buffer } of imported.values()) audioAssets.set(id, buffer);
   delete (value as Project & { audio?: unknown }).audio;
   return value;

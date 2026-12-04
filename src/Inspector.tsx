@@ -12,6 +12,7 @@ import type { Clip, Project, Track } from "./model";
 import { audioAssets } from "./audio";
 import { transformAudio } from "./pitch";
 import { IconButton, Slider, Waveform } from "./ui";
+import { compTake, vocalRegion } from "./vocals";
 export default function Inspector({
   project,
   track,
@@ -300,13 +301,20 @@ export default function Inspector({
                 onClick={() => {
                   const buf = audioAssets.get(clip.audio!);
                   if (buf) {
-                    const result = transformAudio(buf, clip.speed, clip.pitch),
+                    const region = vocalRegion(
+                        buf,
+                        { ...clip, pitch: 0 },
+                        project.bpm,
+                      ),
+                      result = transformAudio(region, 1, clip.pitch),
                       id = uid();
                     audioAssets.set(id, result);
                     patchClip((c) => {
                       c.audio = id;
                       c.speed = 1;
                       c.pitch = 0;
+                      c.offset = 0;
+                      c.reverse = false;
                       c.name += " · stretched";
                     });
                     notify(
@@ -340,6 +348,54 @@ export default function Inspector({
               <Trash2 size={12} />
             </IconButton>
           </div>
+        </div>
+      )}
+      {!!track.takes?.length && (
+        <div className="inspector-section vocal-takes">
+          <div className="section-label">
+            VOCAL TAKES <span>{track.takes.length}</span>
+          </div>
+          <p className="inspector-hint">
+            Split or trim a phrase, select it, then choose its take. Originals
+            stay saved.
+          </p>
+          {track.takes.map((take) => {
+            const start = clip?.start ?? take.start,
+              end = clip ? clip.start + clip.length : take.start + take.length,
+              covers =
+                start >= take.start - 0.001 &&
+                end <= take.start + take.length + 0.001;
+            return (
+              <div key={take.id} className="take-choice">
+                <strong>{take.name}</strong>
+                <button
+                  className="small-button full"
+                  disabled={!covers}
+                  onClick={() => {
+                    patch((t) => {
+                      compTake(t, take, start, end);
+                    });
+                    notify(
+                      `${take.name} used for the selected phrase. Undo restores the comp.`,
+                    );
+                  }}
+                >
+                  Use {take.name} for selected phrase
+                </button>
+                <button
+                  className="small-button full"
+                  onClick={() => {
+                    patch((t) => {
+                      compTake(t, take, take.start, take.start + take.length);
+                    });
+                    notify(`${take.name} restored to the comp.`);
+                  }}
+                >
+                  Use full {take.name}
+                </button>
+              </div>
+            );
+          })}
         </div>
       )}
       <div className="inspector-section">

@@ -32,11 +32,9 @@ export default function Sequencer({
     (t) => isDrum(t.instrument) || t.instrument === "808",
   );
   const selectedTrack = drums.find((t) =>
-      t.patterns.some((p) => p.notes.some((n) => n.id === selectedNote)),
+      rackContext(t, track.id, clip?.id, position).pattern.notes.some((n) => n.id === selectedNote),
     ),
-    selectedPattern = selectedTrack?.patterns.find((p) =>
-      p.notes.some((n) => n.id === selectedNote),
-    ),
+    selectedPattern = selectedTrack && rackContext(selectedTrack, track.id, clip?.id, position).pattern,
     selected = selectedPattern?.notes.find((n) => n.id === selectedNote);
   const patchNote = (fn: (note: typeof selected & {}) => void) =>
     edit((p) => {

@@ -1,5 +1,28 @@
 import { expect, test } from "@playwright/test";
 
+test("scale lock at MIDI boundaries never invalidates a project or leaves its scale", async ({
+  page,
+}) => {
+  await page.goto("/tests/harness.html");
+  const result = await page.evaluate(async () => {
+    const { nearestScale } = await import("/src/audio.ts" as string);
+    const { scales } = await import("/src/model.ts" as string);
+    return Object.entries(scales).flatMap(([scale, tones]) =>
+      Array.from({ length: 12 }, (_, root) =>
+        [-20, 0, 127, 150].map((raw) => {
+          const pitch = nearestScale(raw, root, scale);
+          return (
+            pitch >= 0 &&
+            pitch <= 127 &&
+            (tones as number[]).includes((((pitch - root) % 12) + 12) % 12)
+          );
+        }),
+      ).flat(),
+    );
+  });
+  expect(result.every(Boolean)).toBe(true);
+});
+
 test.beforeEach(async ({ page }) => {
   await page.goto("/tests/harness.html");
 });

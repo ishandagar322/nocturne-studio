@@ -920,10 +920,15 @@ export function download(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 export function nearestScale(pitch: number, root: number, scale: string) {
+  pitch = Math.max(0, Math.min(127, pitch));
   const tones = scales[scale] || scales.Minor;
   let best = pitch,
     distance = 100;
-  for (let n = Math.floor(pitch) - 6; n < pitch + 7; n++)
+  for (
+    let n = Math.max(0, Math.floor(pitch) - 6);
+    n <= Math.min(127, Math.ceil(pitch) + 6);
+    n++
+  )
     if (
       tones.includes((((n - root) % 12) + 12) % 12) &&
       Math.abs(n - pitch) < distance

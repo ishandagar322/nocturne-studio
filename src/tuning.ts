@@ -26,7 +26,7 @@ export function tuningCurve(
     points: TuningPoint[] = [];
   let index = 0,
     centre = 0,
-    shift = 0,
+    shift = options.transpose,
     voiced = 0,
     target = 0,
     lastVoiced = -1;
@@ -91,7 +91,7 @@ export async function correctVocal(
     buffer,
     tuningCurve(frames, buffer.duration, options),
     options.mode,
-    frames.length > 0,
+    frames.length > 0 && options.transpose === 0,
     frames.length
       ? 440 *
           2 **

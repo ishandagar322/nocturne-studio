@@ -162,6 +162,29 @@ test("unvoiced consonant noise is preserved instead of being retuned", async ({
   expect(result.error).toBeLessThan(1e-6);
 });
 
+test("a fixed transpose is immediate and constant through voiced and unvoiced regions", async ({
+  page,
+}) => {
+  const result = await page.evaluate(async () => {
+    const { tuningCurve } = await import("/tests/harness.ts" as string);
+    const frames = Array.from({ length: 50 }, (_, i) => ({
+      time: 0.2 + i * 0.01,
+      midi: 60.3,
+      confidence: 0.99,
+    }));
+    return tuningCurve(frames, 1, {
+      mode: "natural",
+      strength: 0,
+      retuneMs: 200,
+      transpose: 12,
+      key: 0,
+      scale: "Major",
+    }).map((p: { shift: number }) => p.shift);
+  });
+  expect(result.length).toBeGreaterThan(100);
+  expect(result.every((shift: number) => shift === 12)).toBe(true);
+});
+
 test("real CC0 singing renders both correction styles with intact consonants and duration", async ({
   page,
 }, testInfo) => {

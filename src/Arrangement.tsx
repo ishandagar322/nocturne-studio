@@ -33,6 +33,7 @@ export default function Arrangement({
   onClipAction,
   auto,
   setAuto,
+  repeatSection,
 }: {
   project: Project;
   edit: Edit;
@@ -46,6 +47,7 @@ export default function Arrangement({
   onClipAction: (action: string) => void;
   auto: boolean;
   setAuto: (b: boolean) => void;
+  repeatSection: () => void;
 }) {
   const [zoom, setZoom] = useState(16),
     [snap, setSnap] = useState(true),
@@ -140,6 +142,12 @@ export default function Arrangement({
           <span className="muted">{project.tracks.length} tracks</span>
         </div>
         <div className="toolbar-actions">
+          <button
+            className="small-button repeat-section-button"
+            onClick={repeatSection}
+          >
+            <Copy size={14} /> Repeat section
+          </button>
           <IconButton
             label="Duplicate selected clip (Ctrl+D)"
             onClick={() => onClipAction("duplicate")}

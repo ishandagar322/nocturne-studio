@@ -188,6 +188,30 @@ test("stretched sustains retain their level through the ending and on right-only
   }
 });
 
+test("stretch alignment follows signal when the active stereo channel changes", async ({
+  page,
+}) => {
+  const level = await page.evaluate(async () => {
+    const { transformAudio } = await import("/tests/harness.ts" as string);
+    const b = new AudioBuffer({
+      length: 88200,
+      sampleRate: 44100,
+      numberOfChannels: 2,
+    });
+    for (let i = 0; i < b.length; i++)
+      b.getChannelData(i < 44100 ? 0 : 1)[i] =
+        (i < 44100 ? 0.6 : 0.3) *
+        Math.sin((2 * Math.PI * 287.109375 * i) / 44100);
+    const out = transformAudio(b, 0.25, 0)
+      .getChannelData(1)
+      .slice(44100 * 6, 44100 * 7);
+    return Math.sqrt(
+      out.reduce((sum, value) => sum + value * value, 0) / out.length,
+    );
+  });
+  expect(level).toBeGreaterThan(0.15);
+});
+
 test("recording playback overrides survive mix rebuilds without mutating the project", async ({
   page,
 }) => {

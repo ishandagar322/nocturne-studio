@@ -69,20 +69,10 @@ export function transformAudio(
       sampleRate: sr,
     }),
     grain = 2048,
-    hop = 512;
-  // One shared alignment reference preserves stereo phase, including recordings
-  // whose first channel is silent. Pick the channel with the most signal.
-  let reference = buffer.getChannelData(0),
-    referenceEnergy = -1;
-  for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
-    const data = buffer.getChannelData(ch);
-    let energy = 0;
-    for (let i = 0; i < data.length; i++) energy += data[i] * data[i];
-    if (energy > referenceEnergy) {
-      reference = data;
-      referenceEnergy = energy;
-    }
-  }
+    hop = 512,
+    references = Array.from({ length: buffer.numberOfChannels }, (_, ch) =>
+      buffer.getChannelData(ch),
+    );
   for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
     const source = buffer.getChannelData(ch),
       dest = out.getChannelData(ch),
@@ -128,16 +118,21 @@ export function transformAudio(
             // than dropping alignment for the final grains of a long stretch.
             if (
               aIndex < 0 ||
-              aIndex >= reference.length ||
+              aIndex >= buffer.length ||
               bIndex < 0 ||
-              bIndex >= reference.length
+              bIndex >= buffer.length
             )
               continue;
-            const a = reference[aIndex],
-              b = reference[bIndex];
-            dot += a * b;
-            aEnergy += a * a;
-            bEnergy += b * b;
+            // Correlate all channels jointly, not one whole-file reference:
+            // signal can move between channels within a recording. Sharing
+            // the alignment across channels preserves their stereo phase.
+            for (const reference of references) {
+              const a = reference[aIndex],
+                b = reference[bIndex];
+              dot += a * b;
+              aEnergy += a * a;
+              bEnergy += b * b;
+            }
           }
           const score =
             dot / Math.sqrt(aEnergy * bEnergy + 1e-12) -

@@ -480,8 +480,17 @@ export function useStudio() {
     }
   };
   const newProject = (index: number) => {
-    if (load(createProject(index)))
-      notify(`${templatesName(index)} is ready. Press Space to play.`);
+    const next = createProject(index);
+    if (index === 5) {
+      next.tracks[0].name = instrumentName(next.tracks[0].instrument);
+      next.markers = [];
+    }
+    if (load(next))
+      notify(
+        index === 5
+          ? "Empty canvas is ready. Add notes, make an idea, or add a drum kit to hear sound."
+          : `${templatesName(index)} is ready. Press Space to play.`,
+      );
   };
   const startRecording = async (
     device: string,

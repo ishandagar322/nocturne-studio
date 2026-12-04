@@ -201,14 +201,25 @@ export function ExportDialog({
 export function RecordDialog({
   start,
   close,
+  tracks,
+  selectedTrack,
 }: {
-  start: (device: string, countIn: boolean) => Promise<void>;
+  start: (device: string, countIn: boolean, target: string) => Promise<void>;
   close: () => void;
+  tracks: import("./model").Track[];
+  selectedTrack: string;
 }) {
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]),
     [device, setDevice] = useState(""),
     [countIn, setCountIn] = useState(true),
-    [pending, setPending] = useState(false);
+    [pending, setPending] = useState(false),
+    [target, setTarget] = useState(
+      () =>
+        tracks.find(
+          (t) =>
+            t.id === selectedTrack && (t.takes || t.clips.some((c) => c.audio)),
+        )?.id || "",
+    );
   useEffect(() => {
     void navigator.mediaDevices
       ?.enumerateDevices()
@@ -238,6 +249,23 @@ export function RecordDialog({
             ))}
         </select>
       </label>
+      <label className="field-label">
+        Record takes onto
+        <select
+          aria-label="Recording track"
+          value={target}
+          onChange={(e) => setTarget(e.target.value)}
+        >
+          <option value="">New vocal track</option>
+          {tracks
+            .filter((t) => t.takes || t.clips.some((c) => c.audio))
+            .map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+        </select>
+      </label>
       <label className="checkbox-label">
         <input
           type="checkbox"
@@ -248,15 +276,16 @@ export function RecordDialog({
       </label>
       <p className="modal-note">
         Wear headphones to keep your instrumental out of the microphone. Each
-        recording creates a separate take on a new track; mute unwanted takes to
-        comp your performance.
+        pass is saved as an original take. The newest take plays; use the
+        Inspector’s Vocal takes to comp phrases. The destination track is silent
+        while recording.
       </p>
       <button
         className="primary-button record-start full"
         disabled={pending}
         onClick={async () => {
           setPending(true);
-          await start(device, countIn);
+          await start(device, countIn, target);
           setPending(false);
         }}
       >

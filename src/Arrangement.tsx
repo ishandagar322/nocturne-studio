@@ -19,6 +19,7 @@ import type { Edit } from "./editor-types";
 import type { Clip, Project, Track } from "./model";
 import { instrumentName, uid } from "./model";
 import { IconButton, Meter, Waveform } from "./ui";
+import { clipRate } from "./vocals";
 export default function Arrangement({
   project,
   edit,
@@ -61,7 +62,7 @@ export default function Arrangement({
     event: React.PointerEvent,
     track: Track,
     clip: Clip,
-    resize = false,
+    resize: false | "left" | "right" = false,
   ) => {
     if (event.button !== 0) return;
     event.stopPropagation();
@@ -73,9 +74,19 @@ export default function Arrangement({
     const originalLeft = clip.start * zoom,
       originalWidth = clip.length * zoom;
     let dx = 0;
+    const leftTrim = () =>
+      Math.max(
+        -clip.offset / (clip.audio ? clipRate(clip) : 1),
+        -clip.start,
+        Math.min(clip.length - grid, snapBeat(clip.start + dx) - clip.start),
+      );
     const move = (e: PointerEvent) => {
       dx = (e.clientX - startX) / zoom;
-      if (resize)
+      if (resize === "left") {
+        const delta = leftTrim();
+        element.style.left = `${(clip.start + delta) * zoom}px`;
+        element.style.width = `${(clip.length - delta) * zoom - 3}px`;
+      } else if (resize)
         element.style.width = `${Math.max(grid, snapBeat(clip.length + dx)) * zoom - 3}px`;
       else element.style.left = `${snapBeat(clip.start + dx) * zoom}px`;
     };
@@ -87,7 +98,13 @@ export default function Arrangement({
       if (Math.abs(dx) > 0.1)
         patchTrack(track, (t) => {
           const c = t.clips.find((x) => x.id === clip.id)!;
-          if (resize) c.length = Math.max(grid, snapBeat(clip.length + dx));
+          if (resize === "left") {
+            const delta = leftTrim();
+            c.start += delta;
+            c.length -= delta;
+            c.offset += delta * (c.audio ? clipRate(c) : 1);
+          } else if (resize)
+            c.length = Math.max(grid, snapBeat(clip.length + dx));
           else
             c.start = Math.min(
               project.bars * project.beatsPerBar - c.length,
@@ -454,9 +471,14 @@ export default function Arrangement({
                         </div>
                       )}
                       <div
+                        className="clip-trim-start"
+                        title="Drag to trim clip start"
+                        onPointerDown={(e) => dragClip(e, track, clip, "left")}
+                      />
+                      <div
                         className="clip-resize"
                         title="Drag to resize clip"
-                        onPointerDown={(e) => dragClip(e, track, clip, true)}
+                        onPointerDown={(e) => dragClip(e, track, clip, "right")}
                       />
                     </div>
                   );

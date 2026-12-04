@@ -31,7 +31,7 @@ The integration suite uses real OfflineAudioContext renders and checks sound gen
 - 16/32-step drum rack, variable resolution, pages, swing, velocity, sound reassignment, pattern duplication, and eight-channel kit insertion.
 - 34 original synthesis presets, 272 sound variations, five editable starter sessions, and an empty canvas. Search, BPM/key filters, favorites, audition, drag/drop, and personal audio import.
 - Actual Web Audio insert chains, bypass/reorder, ADSR/filter/tuning, 32 expandable mixer slots, four group buses, shared ambience sends, live meters, and master limiting.
-- Browser microphone/interface input selection, count-in, separate recording takes, waveform/fade/reverse/tape-speed editing, granular stretching, and experimental monophonic pitch analysis/scale retuning.
+- Browser microphone/interface input selection, count-in, same-track original takes and phrase comping in the Inspector, left/right trim, fades/reverse/tape-speed editing, granular stretching, selected-phrase monophonic pitch analysis/scale retuning, detuned doubling and fixed-interval harmony layers.
 - Volume/pan/cutoff automation breakpoints and local theory-based, editable MIDI generation for melodies/chords/bass/808/drums/textures.
 - 16/24-bit WAV at 44.1/48 kHz; 128–320 kbps MP3; arranged MIDI import/export; loop/song ranges; WAV stems ZIP. Offline rendering shares playback's graph/scheduler.
 - IndexedDB autosave/audio recovery, recent projects, portable `.nocturne` backups including audio, shortcuts, help, and resizable/hideable panels.

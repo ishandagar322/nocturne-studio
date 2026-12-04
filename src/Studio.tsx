@@ -866,7 +866,12 @@ export default function Studio() {
         <ExportDialog project={project} close={closeModal} notify={notify} />
       )}
       {modal === "record" && (
-        <RecordDialog start={s.startRecording} close={closeModal} />
+        <RecordDialog
+          start={s.startRecording}
+          close={closeModal}
+          tracks={project.tracks}
+          selectedTrack={track.id}
+        />
       )}
       {modal === "guide" && <Guide close={closeModal} />}
     </div>

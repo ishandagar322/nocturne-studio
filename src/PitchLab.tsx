@@ -3,8 +3,9 @@ import { AudioLines, ScanLine, WandSparkles } from "lucide-react";
 import { audioAssets } from "./audio";
 import type { EditorProps } from "./editor-types";
 import { detectPitch, transformAudio } from "./pitch";
-import { noteName, uid } from "./model";
+import { makeTrack, noteName, uid } from "./model";
 import { Slider, Waveform } from "./ui";
+import { vocalRegion } from "./vocals";
 export default function PitchLab({
   project,
   track,
@@ -14,9 +15,14 @@ export default function PitchLab({
 }: EditorProps) {
   const [strength, setStrength] = useState(0.85),
     [transpose, setTranspose] = useState(0),
+    [harmony, setHarmony] = useState(7),
     [busy, setBusy] = useState(false),
     [analyzed, setAnalyzed] = useState(false);
-  const buffer = clip?.audio ? audioAssets.get(clip.audio) : undefined;
+  const source = clip?.audio ? audioAssets.get(clip.audio) : undefined;
+  const buffer = useMemo(
+    () => (source && clip ? vocalRegion(source, clip, project.bpm) : undefined),
+    [source, clip, project.bpm],
+  );
   const frames = useMemo(
     () => (buffer && analyzed ? detectPitch(buffer) : []),
     [buffer, analyzed],
@@ -44,6 +50,67 @@ export default function PitchLab({
         </span>
       </div>
     );
+  const addLayer = async (kind: "double" | "harmony") => {
+    if (project.tracks.length >= 128) {
+      notify("This project has reached the 128-track limit.");
+      return;
+    }
+    setBusy(true);
+    await new Promise((r) => setTimeout(r, 30));
+    try {
+      const result = transformAudio(
+          buffer,
+          1,
+          kind === "double" ? -0.12 : harmony,
+        ),
+        id = uid(),
+        layer = makeTrack("grand", project.tracks.length);
+      audioAssets.set(id, result);
+      layer.name = `${track.name} · ${kind === "double" ? "Double" : `Harmony ${harmony > 0 ? "+" : ""}${harmony} st`}`;
+      layer.volume = track.volume * 0.65;
+      layer.pan = kind === "double" ? -0.35 : 0.35;
+      layer.bus = track.bus;
+      layer.effects = structuredClone(track.effects).map((e) => ({
+        ...e,
+        id: uid(),
+      }));
+      const delayBeats = kind === "double" ? (0.018 * project.bpm) / 60 : 0;
+      layer.clips = [
+        {
+          ...clip,
+          id: uid(),
+          name: layer.name,
+          audio: id,
+          pattern: layer.patterns[0].id,
+          start: clip.start + delayBeats,
+          length: (result.duration * project.bpm) / 60,
+          offset: 0,
+          speed: 1,
+          pitch: 0,
+          reverse: false,
+        },
+      ];
+      edit((p) => {
+        p.tracks.push(layer);
+        p.bars = Math.min(
+          256,
+          Math.max(
+            p.bars,
+            Math.ceil(
+              (layer.clips[0].start + layer.clips[0].length) / p.beatsPerBar,
+            ),
+          ),
+        );
+      });
+      notify(
+        `${kind === "double" ? "Detuned double" : "Fixed-interval harmony"} added on its own track. Original preserved.`,
+      );
+    } catch {
+      notify("Could not process this phrase. Try a shorter clip.");
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <div className="pitch-lab">
       <div className="pitch-visual">
@@ -90,7 +157,7 @@ export default function PitchLab({
         </svg>
         <div className="pitch-time">
           <span>0:00</span>
-          <span>{buffer.duration.toFixed(2)} seconds</span>
+          <span>{buffer.duration.toFixed(2)} seconds · selected phrase</span>
         </div>
       </div>
       <div className="pitch-tools">
@@ -103,6 +170,7 @@ export default function PitchLab({
         </p>
         <button
           className="secondary-button"
+          disabled={busy}
           onClick={() => {
             setAnalyzed(true);
             notify("Pitch analyzed. Detected notes appear on the left.");
@@ -151,11 +219,17 @@ export default function PitchLab({
                 c.audio = id;
                 c.name += " · retuned";
                 c.pitch = 0;
+                c.speed = 1;
+                c.offset = 0;
+                c.sourceEnd = undefined;
+                c.reverse = false;
               });
               setAnalyzed(false);
               notify(
                 "Retuning applied to a new audio copy. Undo restores the original.",
               );
+            } catch {
+              notify("Could not retune this phrase. Try a shorter clip.");
             } finally {
               setBusy(false);
             }
@@ -168,6 +242,40 @@ export default function PitchLab({
           Original audio is preserved. Granular processing can introduce
           texture; not formant-preserving.
         </small>
+        <div className="vocal-layer-tools">
+          <button
+            className="secondary-button"
+            disabled={busy}
+            onClick={() => void addLayer("double")}
+          >
+            Create vocal double
+          </button>
+          <label className="field-label">
+            Harmony interval
+            <select
+              aria-label="Harmony interval"
+              value={harmony}
+              onChange={(e) => setHarmony(+e.target.value)}
+            >
+              <option value={3}>Minor third (+3 st)</option>
+              <option value={4}>Major third (+4 st)</option>
+              <option value={7}>Fifth (+7 st)</option>
+              <option value={12}>Octave up (+12 st)</option>
+              <option value={-12}>Octave down (−12 st)</option>
+            </select>
+          </label>
+          <button
+            className="secondary-button"
+            disabled={busy}
+            onClick={() => void addLayer("harmony")}
+          >
+            Create harmony
+          </button>
+          <small>
+            Separate layers keep your lead untouched. Double: −12 cents, 18 ms
+            delay. Harmony: fixed semitones, not automatic voice leading.
+          </small>
+        </div>
       </div>
     </div>
   );

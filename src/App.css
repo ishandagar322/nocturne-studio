@@ -1,3 +1,37 @@
+.clip-trim-start {
+  position: absolute;
+  left: 0;
+  top: 16px;
+  bottom: 0;
+  width: 7px;
+  cursor: ew-resize;
+  z-index: 3;
+}
+.clip-trim-start:hover {
+  background: #ffffff40;
+}
+.vocal-takes .take-choice {
+  display: grid;
+  gap: 5px;
+  padding: 8px 0;
+  border-bottom: 1px solid #ffffff12;
+}
+.take-choice strong {
+  font-size: 11px;
+  color: var(--text);
+}
+.take-choice button {
+  white-space: normal;
+  text-align: left;
+}
+.vocal-layer-tools {
+  margin-top: 14px;
+  display: grid;
+  gap: 8px;
+}
+.pitch-tools {
+  overflow-y: auto;
+}
 .mini-wave .waveform {
   width: 100%;
   height: 15px;

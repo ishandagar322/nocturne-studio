@@ -6,3 +6,4 @@ export * from "../src/midi";
 export * from "../src/export";
 export * from "../src/pitch";
 export * from "../src/generate";
+export * from "../src/vocals";

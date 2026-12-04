@@ -69,12 +69,17 @@ export function transformAudio(
       sampleRate: sr,
     }),
     grain = 2048,
-    hop = 512;
+    hop = 512,
+    references = Array.from({ length: buffer.numberOfChannels }, (_, ch) =>
+      buffer.getChannelData(ch),
+    );
   for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
     const source = buffer.getChannelData(ch),
       dest = out.getChannelData(ch),
       weights = new Float32Array(outputLength);
-    let frameIndex = 0;
+    let frameIndex = 0,
+      previousCenter = 0,
+      previousRatio = 1;
     for (let center = 0; center < outputLength + grain; center += hop) {
       const sourceCenter = center * rate,
         time = sourceCenter / sr;
@@ -91,9 +96,58 @@ export function transformAudio(
             ? (nearestScale(frame.midi, key, scale) - frame.midi) * correction
             : 0),
         ratio = 2 ** (shift / 12);
+      let alignedCenter = sourceCenter;
+      if (rate !== 1 && center > 0) {
+        // Waveform-similarity alignment prevents adjacent time-stretch grains
+        // from cancelling voiced material when their source phases differ.
+        let bestScore = -Infinity;
+        for (
+          let candidate = Math.max(0, Math.round(sourceCenter - hop));
+          candidate <= Math.min(source.length - 1, sourceCenter + hop);
+          candidate += 4
+        ) {
+          let dot = 0,
+            aEnergy = 0,
+            bEnergy = 0;
+          for (let j = grain / 4; j < grain - hop; j += 32) {
+            const aIndex = Math.round(
+                previousCenter + (j + hop - grain / 2) * previousRatio,
+              ),
+              bIndex = Math.round(candidate + (j - grain / 2) * ratio);
+            // Align the valid overlap even near the source boundary, rather
+            // than dropping alignment for the final grains of a long stretch.
+            if (
+              aIndex < 0 ||
+              aIndex >= buffer.length ||
+              bIndex < 0 ||
+              bIndex >= buffer.length
+            )
+              continue;
+            // Correlate all channels jointly, not one whole-file reference:
+            // signal can move between channels within a recording. Sharing
+            // the alignment across channels preserves their stereo phase.
+            for (const reference of references) {
+              const a = reference[aIndex],
+                b = reference[bIndex];
+              dot += a * b;
+              aEnergy += a * a;
+              bEnergy += b * b;
+            }
+          }
+          const score =
+            dot / Math.sqrt(aEnergy * bEnergy + 1e-12) -
+            (Math.abs(candidate - sourceCenter) / hop) * 0.001;
+          if (score > bestScore) {
+            bestScore = score;
+            alignedCenter = candidate;
+          }
+        }
+      }
+      previousCenter = alignedCenter;
+      previousRatio = ratio;
       for (let j = 0; j < grain; j++) {
         const target = center + j - grain / 2,
-          position = sourceCenter + (j - grain / 2) * ratio;
+          position = alignedCenter + (j - grain / 2) * ratio;
         if (
           target < 0 ||
           target >= outputLength ||

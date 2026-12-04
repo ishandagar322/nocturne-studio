@@ -520,6 +520,7 @@ export function arrangePatternStep(
     Math.ceil((at + resolution) / (resolution * 16)) * resolution * 16,
   );
   const clips = track.clips.filter((c) => !c.audio && c.pattern === pattern.id);
+  if (!clips.length) { pattern.length = length; return true; }
   const relative = (c: Clip) => (((at - c.offset) % length) + length) % length;
   const covered = clips.find(
       (c) =>

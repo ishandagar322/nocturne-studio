@@ -2016,7 +2016,9 @@
 }
 .step-numbers,
 .step-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 151px repeat(var(--steps, 16), minmax(16px, 1fr));
+  min-width: calc(151px + var(--steps, 16) * 21px);
   gap: 5px;
   align-items: center;
   min-width: 490px;
@@ -2057,18 +2059,24 @@
   border: 1px solid #3c3e49;
   color: var(--track);
 }
-.step-track > span {
+.step-track > .step-channel {
   font-size: 10px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 74px;
+  max-width: 100px;
+  color: var(--text);
+  text-align: left;
 }
 .step-track > small {
   font-size: 7px;
   color: #616879;
   margin-left: auto;
   margin-right: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 40px;
 }
 .step {
   height: 22px;
@@ -2094,6 +2102,12 @@
   outline: 1px solid #eeedf6;
   outline-offset: 2px;
 }
+.step.selected { box-shadow: 0 0 0 2px #fff, inset 0 0 0 1px #15131b; }
+.step-properties { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 14px; background: #26232f; font-size: 10px; border-top: 1px solid var(--border); }
+.step-properties strong { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #c8b4e9; }
+.step-properties label { display: flex; gap: 5px; align-items: center; }
+.step-properties input { width: 48px; background: #18171e; border: 1px solid #494151; border-radius: 3px; padding: 3px; color: #ddd5eb; }
+.step-properties select { max-width: 75px; }
 .add-drum {
   display: flex;
   align-items: center;
@@ -2345,6 +2359,14 @@
   padding: 18px 22px;
   background: #202027;
 }
+.sampler-panel { margin-top: 18px; padding: 14px; border: 1px dashed #746181; border-radius: 7px; background: #25212d; display: flex; flex-direction: column; gap: 12px; }
+.sampler-panel header, .sampler-panel h4, .sample-summary, .sample-root { display: flex; align-items: center; justify-content: space-between; gap: 7px; }
+.sampler-panel h4 { font-size: 12px; font-weight: 500; }
+.sampler-panel > strong { font-size: 11px; color: #c8b4e9; }
+.sampler-panel p { font-size: 10px; line-height: 1.6; color: #aaa0b6; }
+.sample-wave { height: 52px; overflow: hidden; }
+.sample-wave svg { height: 100%; width: 100%; }
+.sample-summary, .sample-root { font-size: 10px; color: #b8acc6; }
 .synth-heading {
   display: flex;
   gap: 11px;

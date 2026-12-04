@@ -305,6 +305,7 @@ export default function Inspector({
                     audioAssets.set(id, result);
                     patchClip((c) => {
                       c.audio = id;
+                      c.sourceEnd = undefined;
                       c.speed = 1;
                       c.pitch = 0;
                       c.offset = 0;

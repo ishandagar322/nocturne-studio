@@ -8,6 +8,8 @@ import {
   library,
   makeTrack,
   n,
+  noteName,
+  rackContext,
   uid,
 } from "./model";
 import { IconButton } from "./ui";
@@ -19,7 +21,9 @@ export default function Sequencer({
   edit,
   position,
   notify,
+  selectedNote,
   setSelectedNote,
+  select,
 }: EditorProps) {
   const [steps, setSteps] = useState(16),
     [page, setPage] = useState(0),
@@ -27,9 +31,28 @@ export default function Sequencer({
   const drums = project.tracks.filter(
     (t) => isDrum(t.instrument) || t.instrument === "808",
   );
-  const step = Math.floor((position % (steps * resolution)) / resolution);
+  const selectedTrack = drums.find((t) =>
+      rackContext(t, track.id, clip?.id, position).pattern.notes.some(
+        (n) => n.id === selectedNote,
+      ),
+    ),
+    selectedPattern =
+      selectedTrack &&
+      rackContext(selectedTrack, track.id, clip?.id, position).pattern,
+    selected = selectedPattern?.notes.find((n) => n.id === selectedNote);
+  const patchNote = (fn: (note: typeof selected & {}) => void) =>
+    edit((p) => {
+      const note = p.tracks
+        .find((t) => t.id === selectedTrack?.id)
+        ?.patterns.find((pat) => pat.id === selectedPattern?.id)
+        ?.notes.find((n) => n.id === selectedNote);
+      if (note) fn(note);
+    });
   return (
-    <div className="sequencer">
+    <div
+      className="sequencer"
+      style={{ "--steps": steps } as React.CSSProperties}
+    >
       <div className="editor-toolbar">
         <div className="tool-cluster">
           <span>CHANNEL RACK</span>
@@ -89,14 +112,22 @@ export default function Sequencer({
           ))}
         </div>
         {drums.map((t) => {
-          const p =
-            t.patterns.find(
-              (p) =>
-                p.id ===
-                t.clips.find(
-                  (c) => c.start <= position && c.start + c.length > position,
-                )?.pattern,
-            ) || t.patterns[0];
+          const { pattern: p, clip: rowClip } = rackContext(
+            t,
+            track.id,
+            clip?.id,
+            position,
+          );
+          const localBeat = rowClip
+              ? (((position - rowClip.start + rowClip.offset) % p.length) +
+                  p.length) %
+                p.length
+              : position % p.length,
+            currentStep = Math.floor(localBeat / resolution),
+            inClip =
+              !rowClip ||
+              (position >= rowClip.start &&
+                position < rowClip.start + rowClip.length);
           return (
             <div
               className="step-row"
@@ -111,8 +142,11 @@ export default function Sequencer({
                 );
                 if (sound) {
                   edit((proj) => {
-                    proj.tracks.find((x) => x.id === t.id)!.instrument =
-                      sound.instrument;
+                    const target = proj.tracks.find((x) => x.id === t.id)!;
+                    target.instrument = sound.instrument;
+                    target.variant = sound.variant;
+                    target.sample = undefined;
+                    target.name = sound.name;
                   });
                   notify(`Assigned ${sound.name}`);
                 }
@@ -122,8 +156,8 @@ export default function Sequencer({
                 <IconButton
                   label={`Preview ${t.name}`}
                   onClick={() =>
-                    void engine.preview(
-                      t.instrument,
+                    void engine.previewTrack(
+                      t,
                       t.instrument === "808" ? 33 : 42,
                       0.3,
                     )
@@ -131,8 +165,14 @@ export default function Sequencer({
                 >
                   <Play size={12} />
                 </IconButton>
-                <span>{t.name}</span>
-                <small>{t.instrument}</small>
+                <button
+                  className="step-channel"
+                  title={`${t.name} · ${p.name}`}
+                  onClick={() => select(t.id, rowClip?.id)}
+                >
+                  {t.name}
+                </button>
+                <small title={p.name}>{p.name}</small>
               </div>
               {Array.from({ length: steps }, (_, i) => {
                 const at = page * steps * resolution + i * resolution,
@@ -142,29 +182,26 @@ export default function Sequencer({
                     key={i}
                     aria-label={`${t.name} step ${page * steps + i + 1}`}
                     aria-pressed={!!note}
-                    className={`step ${note ? "on" : ""} ${Math.floor(i / 4) % 2 ? "alt" : ""} ${step === i && Math.floor(position / (steps * resolution)) % 4 === page ? "current" : ""}`}
+                    title={
+                      note
+                        ? `${noteName(note.pitch)} · Velocity ${Math.round(note.velocity * 100)}% · Chance ${Math.round(note.probability * 100)}%${note.slide === undefined ? "" : ` · Slide to ${noteName(note.slide)}`} · Right-click or Shift-click to edit`
+                        : "Click to add a step"
+                    }
+                    className={`step ${note ? "on" : ""} ${note?.id === selectedNote ? "selected" : ""} ${Math.floor(i / 4) % 2 ? "alt" : ""} ${inClip && currentStep === page * steps + i ? "current" : ""}`}
                     style={note ? { opacity: 0.35 + note.velocity * 0.65 } : {}}
                     onContextMenu={(e) => {
                       e.preventDefault();
                       if (note) {
-                        const vel = prompt(
-                          "Step velocity (1–100)",
-                          String(Math.round(note.velocity * 100)),
-                        );
-                        if (vel?.trim() && Number.isFinite(Number(vel)))
-                          edit((proj) => {
-                            const no = proj.tracks
-                              .find((x) => x.id === t.id)!
-                              .patterns.find((x) => x.id === p.id)!
-                              .notes.find((x) => x.id === note.id)!;
-                            no.velocity = Math.max(
-                              0.01,
-                              Math.min(1, +vel / 100),
-                            );
-                          });
+                        select(t.id, rowClip?.id);
+                        setSelectedNote(note.id);
                       }
                     }}
-                    onClick={() => {
+                    onClick={(e) => {
+                      select(t.id, rowClip?.id);
+                      if (e.shiftKey && note) {
+                        setSelectedNote(note.id);
+                        return;
+                      }
                       edit((proj) => {
                         const targetTrack = proj.tracks.find(
                           (x) => x.id === t.id,
@@ -182,7 +219,7 @@ export default function Sequencer({
                               pat,
                               at,
                               resolution,
-                              clip?.id,
+                              rowClip?.id,
                             )
                           ) {
                             notify(
@@ -201,8 +238,8 @@ export default function Sequencer({
                         }
                       });
                       if (!note)
-                        void engine.preview(
-                          t.instrument,
+                        void engine.previewTrack(
+                          t,
                           t.instrument === "808" ? 33 + project.key : 42,
                           0.18,
                         );
@@ -241,10 +278,104 @@ export default function Sequencer({
           Add {drums.length ? "missing drum channels" : "drum kit"}
         </button>
       </div>
+      {selected && selectedTrack && (
+        <div className="step-properties">
+          <strong>
+            {selectedTrack.name} · {noteName(selected.pitch)}
+          </strong>
+          <label>
+            Velocity{" "}
+            <StepNumber
+              key={`${selected.id}-velocity-${selected.velocity}`}
+              aria-label="Step velocity"
+              min={1}
+              max={100}
+              value={Math.round(selected.velocity * 100)}
+              onCommit={(value) =>
+                patchNote((n) => {
+                  n.velocity = value / 100;
+                })
+              }
+            />
+            %
+          </label>
+          <label>
+            Chance{" "}
+            <StepNumber
+              key={`${selected.id}-chance-${selected.probability}`}
+              aria-label="Step probability"
+              min={0}
+              max={100}
+              value={Math.round(selected.probability * 100)}
+              onCommit={(value) =>
+                patchNote((n) => {
+                  n.probability = value / 100;
+                })
+              }
+            />
+            %
+          </label>
+          {selectedTrack.instrument === "808" && (
+            <>
+              <label>
+                Pitch{" "}
+                <StepNumber
+                  key={`${selected.id}-pitch-${selected.pitch}`}
+                  aria-label="Step pitch"
+                  min={12}
+                  max={96}
+                  value={selected.pitch}
+                  onCommit={(value) =>
+                    patchNote((n) => {
+                      n.pitch = Math.round(value);
+                    })
+                  }
+                />
+              </label>
+              <label>
+                Beats{" "}
+                <StepNumber
+                  key={`${selected.id}-length-${selected.length}`}
+                  aria-label="Step length"
+                  min={0.125}
+                  max={16}
+                  step={0.125}
+                  value={selected.length}
+                  onCommit={(value) =>
+                    patchNote((n) => {
+                      n.length = value;
+                    })
+                  }
+                />
+              </label>
+              <label>
+                Slide to{" "}
+                <select
+                  aria-label="808 slide target"
+                  value={selected.slide ?? ""}
+                  onChange={(e) =>
+                    patchNote((n) => {
+                      n.slide =
+                        e.target.value === "" ? undefined : +e.target.value;
+                    })
+                  }
+                >
+                  <option value="">Off</option>
+                  {Array.from({ length: 61 }, (_, i) => i + 24).map((pitch) => (
+                    <option key={pitch} value={pitch}>
+                      {noteName(pitch)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          )}
+        </div>
+      )}
       <div className="sequencer-footer">
         <span>
-          Click steps to build a rhythm · Right-click a step for velocity · Drop
-          a sound to replace it
+          Click to toggle · Right-click or Shift-click for velocity, chance &
+          808 slides · Drop a sound to replace it
         </span>
         <button
           className="small-button"
@@ -268,5 +399,47 @@ export default function Sequencer({
         </button>
       </div>
     </div>
+  );
+}
+
+function StepNumber({
+  value,
+  min,
+  max,
+  step = 1,
+  onCommit,
+  "aria-label": label,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  onCommit: (value: number) => void;
+  "aria-label": string;
+}) {
+  const [draft, setDraft] = useState(String(value));
+  return (
+    <input
+      aria-label={label}
+      type="number"
+      min={min}
+      max={max}
+      step={step}
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        if (!draft.trim() || !Number.isFinite(Number(draft))) {
+          setDraft(String(value));
+          return;
+        }
+        const next = Math.max(min, Math.min(max, Number(draft)));
+        setDraft(String(next));
+        if (next !== value) onCommit(next);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+        if (e.key === "Escape") setDraft(String(value));
+      }}
+    />
   );
 }

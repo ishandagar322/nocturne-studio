@@ -34,7 +34,7 @@ test("every instrument synthesizes finite, audible PCM and the library has subst
       }),
     };
   });
-  expect(result.count).toBe(272);
+  expect(result.count).toBe(352);
   expect(result.sounds).toHaveLength(34);
   for (const sound of result.sounds) {
     expect(sound.finite, sound.id).toBe(true);

@@ -1,4 +1,4 @@
-import { uid } from "./model";
+import { audioClipRegion, uid } from "./model";
 import type { Clip, Track, Project } from "./model";
 import { transformAudio } from "./pitch";
 
@@ -21,12 +21,27 @@ export function recordingMix(
 
 // Offsets are source beats; lengths and placement are arrangement beats.
 export function sliceAudioClip(clip: Clip, start: number, end: number): Clip {
+  const rate = clipRate(clip),
+    sourceEnd = Math.max(
+      clip.offset,
+      clip.sourceEnd ?? clip.offset + clip.length * rate,
+    );
   return {
     ...clip,
     id: uid(),
     start,
     length: end - start,
-    offset: clip.offset + (start - clip.start) * clipRate(clip),
+    offset: clip.reverse
+      ? Math.max(clip.offset, sourceEnd - (end - clip.start) * rate)
+      : clip.offset + (start - clip.start) * rate,
+    ...(clip.reverse
+      ? {
+          sourceEnd: Math.max(
+            clip.offset,
+            sourceEnd - (start - clip.start) * rate,
+          ),
+        }
+      : {}),
   };
 }
 
@@ -61,10 +76,11 @@ export function compTake(track: Track, take: Clip, start: number, end: number) {
 // Materialize only what the selected clip plays, including trim, tape speed,
 // transpose and reverse. Pitch analysis and destructive renders share this view.
 export function vocalRegion(buffer: AudioBuffer, clip: Clip, bpm: number) {
-  const rate = clipRate(clip),
+  const { rate, start, end } = audioClipRegion(clip, bpm, buffer.duration),
     sr = buffer.sampleRate,
-    sourceStart = (clip.offset * 60 * sr) / bpm,
-    available = Math.max(0, (buffer.length - sourceStart) / rate),
+    sourceStart = start * sr,
+    sourceEnd = end * sr,
+    available = Math.max(0, (sourceEnd - sourceStart) / rate),
     length = Math.max(
       1,
       Math.min(Math.round((clip.length * 60 * sr) / bpm), Math.ceil(available)),
@@ -74,16 +90,19 @@ export function vocalRegion(buffer: AudioBuffer, clip: Clip, bpm: number) {
       length,
       sampleRate: sr,
     });
+  if (available <= 0) return out;
   for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
     const input = buffer.getChannelData(channel),
       output = out.getChannelData(channel);
     for (let i = 0; i < length; i++) {
-      const pos = sourceStart + i * rate,
+      const pos = clip.reverse
+          ? sourceEnd - 1 - i * rate
+          : sourceStart + i * rate,
         index = Math.floor(pos),
-        fraction = pos - index,
-        a = clip.reverse ? input.length - 1 - index : index,
-        b = clip.reverse ? a - 1 : a + 1;
-      output[i] = (input[a] || 0) * (1 - fraction) + (input[b] || 0) * fraction;
+        fraction = pos - index;
+      output[i] =
+        (input[index] || 0) * (1 - fraction) +
+        (input[index + 1] || 0) * fraction;
     }
   }
   return out;
@@ -94,12 +113,22 @@ export function stretchVocalRegion(
   clip: Clip,
   bpm: number,
 ) {
-  // Read source-speed material first. Resampling at tape speed here would bake
-  // its pitch shift into the supposedly pitch-independent stretch.
+  // Freeze playback's source window before clearing tape rate or transpose.
+  // Read at native speed so the stretch removes tape pitch, not source bounds.
+  const { start, end, rate } = audioClipRegion(clip, bpm, buffer.duration),
+    spb = 60 / bpm;
+  if (end <= start) return vocalRegion(buffer, clip, bpm);
   const source = vocalRegion(
     buffer,
-    { ...clip, length: clip.length * clip.speed, speed: 1, pitch: 0 },
+    {
+      ...clip,
+      offset: start / spb,
+      sourceEnd: end / spb,
+      length: (end - start) / spb,
+      speed: 1,
+      pitch: 0,
+    },
     bpm,
   );
-  return transformAudio(source, clip.speed, clip.pitch);
+  return transformAudio(source, rate, clip.pitch);
 }

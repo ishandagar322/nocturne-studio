@@ -28,8 +28,9 @@ The integration suite uses real OfflineAudioContext renders and checks sound gen
 
 - Editable multitrack audio/MIDI timeline: move, resize, split, duplicate, copy/paste, delete, snapping, zoom, section markers, expandable length, loop region, colors/group labels, mute/solo, level/pan, undo/redo.
 - Piano roll: note draw/drag/resize/erase, velocity, probability, duplicate, quantize, humanize, grid/octaves, scale locking/highlighting, chord insertion, and multiple patterns.
-- 16/32-step drum rack, variable resolution, pages, swing, velocity, sound reassignment, pattern duplication, and eight-channel kit insertion.
-- 34 original synthesis presets, 272 sound variations, five editable starter sessions, and an empty canvas. Search, BPM/key filters, favorites, audition, drag/drop, and personal audio import.
+- 16/32-step drum rack, variable resolution, pages, swing, per-step velocity/chance, 808 pitch/length/glides, sound-variation reassignment, pattern duplication, and eight-channel kit insertion. Right-click or Shift-click an active step to edit it.
+- 34 original synthesis presets, 352 sound variations (including 16 distinct voices per drum/808/Reese), five editable starter sessions, and an empty canvas. Search, BPM/key filters, favorites, stoppable audition, drag/drop, and personal audio import.
+- Playable sampler in Instrument & FX: drop a library sound or load a selected audio clip, trim a chop, reverse it, set its root note, and play/sequence it chromatically. Sampler audio is included in autosave and portable projects.
 - Actual Web Audio insert chains, bypass/reorder, ADSR/filter/tuning, 32 expandable mixer slots, four group buses, shared ambience sends, live meters, and master limiting.
 - Browser microphone/interface input selection, count-in, same-track original takes and phrase comping in the Inspector, left/right trim, fades/reverse/tape-speed editing, granular stretching, selected-phrase monophonic pitch analysis/scale retuning, detuned doubling and fixed-interval harmony layers.
 - Volume/pan/cutoff automation breakpoints and local theory-based, editable MIDI generation for melodies/chords/bass/808/drums/textures.
@@ -38,7 +39,7 @@ The integration suite uses real OfflineAudioContext renders and checks sound gen
 
 ## First-version boundaries
 
-This is a working browser studio, not yet a commercial-DAW replacement. Presets are procedural approximations, not multisampled acoustic instruments; vocal textures are synthesized, not human performances. The library is 272 synthesis variations, not hand-recorded samples. The generator is rule-based MIDI, not an AI model.
+This is a working browser studio, not yet a commercial-DAW replacement. Presets are procedural approximations, not multisampled acoustic instruments; vocal textures are synthesized, not human performances. The library is 352 synthesis variations, not hand-recorded samples. The generator is rule-based MIDI, not an AI model.
 
 Effects are lightweight creative processors: EQ currently provides a low shelf, the de-esser is a fixed sibilance-band cut, and gating/transient processing are simplified. Granular pitch/time processing may introduce artifacts and does not preserve formants. Library loop tempo matching initially uses tape speed, changing pitch; the clip inspector can render pitch-independent time stretching.
 

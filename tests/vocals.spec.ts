@@ -109,7 +109,7 @@ test("pitch region follows trimmed, sped-up and reversed phrase, not the full so
   expect(result.duration).toBe(1);
   expect(result.first).toBeCloseTo(1 / 6, 4);
   expect(result.last).toBeCloseTo(3 / 6, 3);
-  expect(result.reverse).toBeCloseTo(5 / 6, 3);
+  expect(result.reverse).toBeCloseTo(3 / 6, 3);
   expect(result.renderedDuration).toBe(1);
 });
 
@@ -243,7 +243,7 @@ test("recording playback overrides survive mix rebuilds without mutating the pro
   expect(result.bpm).toBe(140);
 });
 
-test("archived vocal takes survive portable backup and local recovery without playing together", async ({
+test("sampler chops and archived takes survive backup and recovery without playing together", async ({
   page,
 }) => {
   const result = await page.evaluate(async () => {
@@ -260,9 +260,18 @@ test("archived vocal takes survive portable backup and local recovery without pl
       t = p.tracks[0];
     t.clips = [{ ...t.clips[0], audio: "active", length: 2, fade: 0 }];
     t.takes = [{ ...t.clips[0], id: "archived", audio: "inactive" }];
+    t.sample = {
+      audio: "sampler",
+      name: "Chop",
+      root: 60,
+      start: 0,
+      end: 1,
+      reverse: true,
+    };
     for (const [id, level] of [
       ["active", 0.1],
       ["inactive", 0.8],
+      ["sampler", 0.3],
     ] as const) {
       const b = new AudioBuffer({
         length: 44100,
@@ -276,8 +285,9 @@ test("archived vocal takes survive portable backup and local recovery without pl
     }
     await saveProject(p);
     audioAssets.delete("inactive");
+    audioAssets.delete("sampler");
     const restored = await restoreProject(p),
-      local = audioAssets.has("inactive");
+      local = audioAssets.has("inactive") && audioAssets.has("sampler");
     const backup = await projectFile(restored),
       imported = await openProject(new File([backup], "takes.nocturne"));
     const original = await engine.render(imported, 0, 2, 22050);
@@ -289,6 +299,10 @@ test("archived vocal takes survive portable backup and local recovery without pl
         JSON.parse(await backup.text()).tracks[0].takes[0].audio,
       ),
       imported: !!audioAssets.get(imported.tracks[0].clips[0].audio),
+      samplerRemapped: imported.tracks[0].sample.audio !== "sampler",
+      samplerPCM: audioAssets
+        .get(imported.tracks[0].sample.audio)
+        ?.getChannelData(0)[1000],
       difference: original
         .getChannelData(0)
         .reduce(
@@ -301,5 +315,148 @@ test("archived vocal takes survive portable backup and local recovery without pl
   expect(result.local).toBe(true);
   expect(result.stored).toBe(true);
   expect(result.imported).toBe(true);
+  expect(result.samplerRemapped).toBe(true);
+  expect(result.samplerPCM).toBeCloseTo(
+    0.3 * Math.sin((1000 * 440 * 2 * Math.PI) / 44100),
+    5,
+  );
   expect(result.difference).toBeLessThan(0.0001);
 });
+
+test("phrase materialization and stretching respect a reversed split's source bounds", async ({
+  page,
+}) => {
+  const result = await page.evaluate(async () => {
+    const { createProject, splitClip, vocalRegion, stretchVocalRegion } =
+      await import("/tests/harness.ts" as string);
+    const buffer = new AudioBuffer({
+      length: 44100 * 4,
+      sampleRate: 44100,
+      numberOfChannels: 1,
+    });
+    buffer.getChannelData(0).fill(0.8);
+    buffer.getChannelData(0).fill(0.2, 44100, 88200);
+    const clip = {
+      ...createProject(5).tracks[0].clips[0],
+      start: 0,
+      audio: "source",
+      offset: 2,
+      length: 4,
+      speed: 1,
+      pitch: 0,
+      reverse: true,
+    };
+    const [, right] = splitClip(clip, 2, 120, buffer.duration);
+    return [
+      vocalRegion(buffer, right, 120),
+      stretchVocalRegion(buffer, right, 120),
+    ].map((b) => ({
+      duration: b.duration,
+      peak: b
+        .getChannelData(0)
+        .reduce((max: number, v: number) => Math.max(max, Math.abs(v)), 0),
+    }));
+  });
+  for (const region of result) {
+    expect(region.duration).toBe(1);
+    expect(region.peak).toBeCloseTo(0.2, 5);
+  }
+});
+
+test("comping over a reversed clip's silent tail keeps recovery valid and the remainder silent", async ({
+  page,
+}) => {
+  const result = await page.evaluate(async () => {
+    const { createProject, compTake, validateProject, vocalRegion } =
+      await import("/tests/harness.ts" as string);
+    const p = createProject(5),
+      t = p.tracks[0],
+      base = t.clips[0];
+    t.clips = [
+      {
+        ...base,
+        audio: "tail",
+        start: 0,
+        length: 8,
+        offset: 0.5,
+        sourceEnd: 1,
+        reverse: true,
+      },
+    ];
+    const take = {
+      ...base,
+      id: "new-take",
+      audio: "take",
+      start: 2,
+      length: 2,
+      offset: 0,
+    };
+    compTake(t, take, 2, 4);
+    const tail = t.clips.find((c) => c.start === 4)!;
+    const buffer = new AudioBuffer({
+      length: 44100,
+      sampleRate: 44100,
+      numberOfChannels: 1,
+    });
+    buffer.getChannelData(0).fill(0.8);
+    return {
+      valid: validateProject(p),
+      peak: vocalRegion(buffer, tail, 120)
+        .getChannelData(0)
+        .reduce((max: number, v: number) => Math.max(max, Math.abs(v)), 0),
+    };
+  });
+  expect(result.valid).toBe(true);
+  expect(result.peak).toBe(0);
+});
+
+for (const pitch of [-12, 12]) {
+  for (const bounded of [false, true]) {
+    test(`stretch preserves a reversed chop at pitch ${pitch}, bounded ${bounded}`, async ({
+      page,
+    }) => {
+      const result = await page.evaluate(
+        async ({ pitch, bounded }) => {
+          const { createProject, audioClipRegion, stretchVocalRegion } =
+            await import("/tests/harness.ts" as string);
+          const clip = {
+            ...createProject(5).tracks[0].clips[0],
+            audio: "source",
+            offset: 2,
+            length: 2,
+            speed: 1,
+            pitch,
+            reverse: true,
+            ...(bounded ? { sourceEnd: 2.5 } : {}),
+          };
+          const buffer = new AudioBuffer({
+            length: 44100 * 4,
+            sampleRate: 44100,
+            numberOfChannels: 1,
+          });
+          const { start, end, rate } = audioClipRegion(
+            clip,
+            120,
+            buffer.duration,
+          );
+          buffer.getChannelData(0).fill(0.8);
+          buffer.getChannelData(0).fill(0.2, start * 44100, end * 44100);
+          const output = stretchVocalRegion(buffer, clip, 120);
+          return {
+            expectedDuration: (end - start) / rate,
+            duration: output.duration,
+            peak: output
+              .getChannelData(0)
+              .reduce(
+                (max: number, v: number) => Math.max(max, Math.abs(v)),
+                0,
+              ),
+          };
+        },
+        { pitch, bounded },
+      );
+      expect(result.duration).toBeCloseTo(result.expectedDuration, 4);
+      expect(result.peak).toBeCloseTo(0.2, 5);
+    });
+  }
+}

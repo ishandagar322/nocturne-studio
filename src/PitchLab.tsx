@@ -221,6 +221,7 @@ export default function PitchLab({
                 c.pitch = 0;
                 c.speed = 1;
                 c.offset = 0;
+                c.sourceEnd = undefined;
                 c.reverse = false;
               });
               setAnalyzed(false);

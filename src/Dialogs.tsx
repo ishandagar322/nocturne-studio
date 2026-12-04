@@ -371,7 +371,7 @@ export function Guide({ close }: { close: () => void }) {
       <details className="capabilities">
         <summary>What’s included in this first version—and what isn’t</summary>
         <p>
-          Includes 34 procedurally synthesized instrument presets, 272 original
+          Includes 34 procedurally synthesized instrument presets, 352 original
           sound variations, editable MIDI, 32 expandable mixer slots, 16
           lightweight insert processors, audio recording, basic granular
           time-stretch and pitch correction, volume/pan/filter automation, five

@@ -6,11 +6,17 @@ import {
   useState,
 } from "react";
 import { audioAssets, download, engine, soundBuffer } from "./audio";
-import { createProject, instrumentName, makeTrack, uid } from "./model";
+import {
+  createProject,
+  instrumentName,
+  makeTrack,
+  splitClip,
+  uid,
+} from "./model";
 import type { Clip, Project, Sound } from "./model";
 import { projectFile, restoreProject, saveProject } from "./storage";
 import { useToast } from "./useToast";
-import { clipRate, compTake, recordingMix } from "./vocals";
+import { compTake, recordingMix } from "./vocals";
 
 export function useStudio() {
   const [project, setProject] = useState<Project>(() => createProject(0)),
@@ -44,23 +50,26 @@ export function useStudio() {
   useLayoutEffect(() => {
     beat.current = position;
   }, [position]);
-  const edit = useCallback((fn: (p: Project) => void, historical = true) => {
-    const old = current.current,
-      next = structuredClone(old);
-    fn(next);
-    if (recordingOwner.current && next.bpm !== recordingOwner.current.bpm) {
-      next.bpm = recordingOwner.current.bpm;
-      notify("Finish the take before changing tempo.");
-    }
-    if (historical) {
-      history.current.push(old);
-      if (history.current.length > 70) history.current.shift();
-      future.current = [];
-    }
-    current.current = next;
-    setProject(next);
-    setSaved("Saving…");
-  }, [notify]);
+  const edit = useCallback(
+    (fn: (p: Project) => void, historical = true) => {
+      const old = current.current,
+        next = structuredClone(old);
+      fn(next);
+      if (recordingOwner.current && next.bpm !== recordingOwner.current.bpm) {
+        next.bpm = recordingOwner.current.bpm;
+        notify("Finish the take before changing tempo.");
+      }
+      if (historical) {
+        history.current.push(old);
+        if (history.current.length > 70) history.current.shift();
+        future.current = [];
+      }
+      current.current = next;
+      setProject(next);
+      setSaved("Saving…");
+    },
+    [notify],
+  );
   const track =
       project.tracks.find((t) => t.id === selectedTrack) || project.tracks[0],
     clip = track?.clips.find((c) => c.id === selectedClip) || track?.clips[0],
@@ -372,15 +381,14 @@ export function useStudio() {
         if (action === "split") {
           const at = Math.round(beat.current * 4) / 4,
             original = tr.clips.find((x) => x.id === c.id)!,
-            left = at - c.start;
-          tr.clips.push({
-            ...structuredClone(c),
-            id: uid(),
-            start: at,
-            length: c.length - left,
-            offset: c.offset + left * (c.audio ? clipRate(c) : 1),
-          });
-          original.length = left;
+            [left, right] = splitClip(
+              c,
+              at,
+              p.bpm,
+              c.audio ? audioAssets.get(c.audio)?.duration : undefined,
+            );
+          tr.clips.push(right);
+          Object.assign(original, left);
         }
       });
     },
@@ -554,7 +562,6 @@ export function useStudio() {
             ),
             t = target || makeTrack("grand", current.current.tracks.length),
             take: Clip = {
-              ...t.clips[0],
               id: uid(),
               name: `Take ${(t.takes?.length || 0) + 1}`,
               pattern: t.patterns[0].id,
@@ -683,6 +690,7 @@ export function useStudio() {
     recordSeconds,
     closeModal,
     editorProps: {
+      select,
       project,
       track,
       clip,

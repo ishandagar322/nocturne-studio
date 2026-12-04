@@ -121,7 +121,7 @@ export async function importMidi(file: File): Promise<Track[]> {
     t.name = file.name.replace(/\.midi?$/i, "") + ` ${tracks.length + 1}`;
     const active = new Map<
       string,
-      { tick: number; pitch: number; velocity: number }
+      { tick: number; pitch: number; velocity: number }[]
     >();
     while (pos < end && pos < data.length) {
       tick += variable();
@@ -147,10 +147,13 @@ export async function importMidi(file: File): Promise<Track[]> {
         a = data[pos++],
         b = kind === 192 || kind === 208 ? 0 : data[pos++];
       const key = `${channel}:${a}`;
-      if (kind === 144 && b)
-        active.set(key, { tick, pitch: a, velocity: b / 127 });
+      if (kind === 144 && b) {
+        const pending = active.get(key) || [];
+        pending.push({ tick, pitch: a, velocity: b / 127 });
+        active.set(key, pending);
+      }
       else if (kind === 128 || (kind === 144 && !b)) {
-        const on = active.get(key);
+        const on = active.get(key)?.shift();
         if (on) {
           t.patterns[0].notes.push({
             id: uid(),
@@ -160,7 +163,7 @@ export async function importMidi(file: File): Promise<Track[]> {
             velocity: on.velocity,
             probability: 1,
           });
-          active.delete(key);
+          if (!active.get(key)?.length) active.delete(key);
         }
       }
     }

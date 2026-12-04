@@ -80,7 +80,11 @@ export default function Generator({
             Make
             <select
               value={options.kind}
-              onChange={(e) => setOptions({ ...options, kind: e.target.value })}
+              onChange={(e) => {
+                const kind = e.target.value;
+                setOptions({ ...options, kind });
+                if (kind === "808") setInstrument("808");
+              }}
             >
               {["Melody", "Chords", "Bass", "808", "Drums", "Texture"].map(
                 (x) => (

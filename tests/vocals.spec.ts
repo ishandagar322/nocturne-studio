@@ -149,6 +149,45 @@ test("stretching a trimmed phrase changes duration without baking tape pitch", a
   expect(result.pitch).toBeCloseTo(57, 0);
 });
 
+test("stretched sustains retain their level through the ending and on right-only stereo", async ({
+  page,
+}) => {
+  const results = await page.evaluate(async () => {
+    const { transformAudio } = await import("/tests/harness.ts" as string);
+    return [1, 2].map((channels) => {
+      const b = new AudioBuffer({
+        length: 44100,
+        sampleRate: 44100,
+        numberOfChannels: channels,
+      });
+      const input = b.getChannelData(channels - 1);
+      for (let i = 0; i < b.length; i++)
+        input[i] = 0.3 * Math.sin((2 * Math.PI * 287.109375 * i) / 44100);
+      const out = transformAudio(b, 0.25, 0),
+        data = out.getChannelData(channels - 1),
+        rms = (start: number, end: number) => {
+          const part = data.slice(
+            Math.round(start * 44100),
+            Math.round(end * 44100),
+          );
+          return Math.sqrt(
+            part.reduce((sum, value) => sum + value * value, 0) / part.length,
+          );
+        };
+      return {
+        duration: out.duration,
+        middle: rms(1, 2),
+        ending: rms(3.82, 3.98),
+      };
+    });
+  });
+  for (const result of results) {
+    expect(result.duration).toBe(4);
+    expect(result.middle).toBeGreaterThan(0.15);
+    expect(result.ending).toBeGreaterThan(0.15);
+  }
+});
+
 test("recording playback overrides survive mix rebuilds without mutating the project", async ({
   page,
 }) => {

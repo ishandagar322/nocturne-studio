@@ -70,6 +70,19 @@ export function transformAudio(
     }),
     grain = 2048,
     hop = 512;
+  // One shared alignment reference preserves stereo phase, including recordings
+  // whose first channel is silent. Pick the channel with the most signal.
+  let reference = buffer.getChannelData(0),
+    referenceEnergy = -1;
+  for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
+    const data = buffer.getChannelData(ch);
+    let energy = 0;
+    for (let i = 0; i < data.length; i++) energy += data[i] * data[i];
+    if (energy > referenceEnergy) {
+      reference = data;
+      referenceEnergy = energy;
+    }
+  }
   for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
     const source = buffer.getChannelData(ch),
       dest = out.getChannelData(ch),
@@ -94,28 +107,34 @@ export function transformAudio(
             : 0),
         ratio = 2 ** (shift / 12);
       let alignedCenter = sourceCenter;
-      if (rate !== 1 && center > 0 && sourceCenter + grain < source.length) {
+      if (rate !== 1 && center > 0) {
         // Waveform-similarity alignment prevents adjacent time-stretch grains
         // from cancelling voiced material when their source phases differ.
-        const reference = buffer.getChannelData(0);
         let bestScore = -Infinity;
         for (
           let candidate = Math.max(0, Math.round(sourceCenter - hop));
-          candidate <= sourceCenter + hop;
+          candidate <= Math.min(source.length - 1, sourceCenter + hop);
           candidate += 4
         ) {
           let dot = 0,
             aEnergy = 0,
             bEnergy = 0;
           for (let j = grain / 4; j < grain - hop; j += 32) {
-            const a =
-                reference[
-                  Math.round(
-                    previousCenter + (j + hop - grain / 2) * previousRatio,
-                  )
-                ] || 0,
-              b =
-                reference[Math.round(candidate + (j - grain / 2) * ratio)] || 0;
+            const aIndex = Math.round(
+                previousCenter + (j + hop - grain / 2) * previousRatio,
+              ),
+              bIndex = Math.round(candidate + (j - grain / 2) * ratio);
+            // Align the valid overlap even near the source boundary, rather
+            // than dropping alignment for the final grains of a long stretch.
+            if (
+              aIndex < 0 ||
+              aIndex >= reference.length ||
+              bIndex < 0 ||
+              bIndex >= reference.length
+            )
+              continue;
+            const a = reference[aIndex],
+              b = reference[bIndex];
             dot += a * b;
             aEnergy += a * a;
             bEnergy += b * b;

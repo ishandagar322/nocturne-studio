@@ -170,6 +170,12 @@ test("empty, invalid and oversized repeats fail without changing the project", a
     project.tracks[0].patterns[0].notes = [n(60, 0)];
     project.bars = 256;
     results.push(check(1, 4, 1));
+    project.bars = 32;
+    project.tracks[0].clips = Array.from({ length: 1100 }, (_, i) => ({
+      ...project.tracks[0].clips[0],
+      id: `clip-${i}`,
+    }));
+    results.push(check(1, 4, 1));
     return results;
   });
   for (const entry of result) {

@@ -29,6 +29,16 @@ export function sectionSummary(project: Project, options: SectionRepeat) {
   const intersects = (clip: Clip) =>
     clip.start < end && clip.start + clip.length > start;
   const tracks = project.tracks.filter((track) => track.clips.some(intersects));
+  if (
+    tracks.some(
+      (track) =>
+        track.clips.length + track.clips.filter(intersects).length * copies >
+        2048,
+    )
+  )
+    throw new Error(
+      "A track would exceed 2,048 clips. Choose fewer copies or a shorter section.",
+    );
   const clips = tracks.reduce(
     (sum, track) =>
       sum +

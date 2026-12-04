@@ -22,7 +22,10 @@ export function recordingMix(
 // Offsets are source beats; lengths and placement are arrangement beats.
 export function sliceAudioClip(clip: Clip, start: number, end: number): Clip {
   const rate = clipRate(clip),
-    sourceEnd = clip.sourceEnd ?? clip.offset + clip.length * rate;
+    sourceEnd = Math.max(
+      clip.offset,
+      clip.sourceEnd ?? clip.offset + clip.length * rate,
+    );
   return {
     ...clip,
     id: uid(),
@@ -32,7 +35,12 @@ export function sliceAudioClip(clip: Clip, start: number, end: number): Clip {
       ? Math.max(clip.offset, sourceEnd - (end - clip.start) * rate)
       : clip.offset + (start - clip.start) * rate,
     ...(clip.reverse
-      ? { sourceEnd: sourceEnd - (start - clip.start) * rate }
+      ? {
+          sourceEnd: Math.max(
+            clip.offset,
+            sourceEnd - (start - clip.start) * rate,
+          ),
+        }
       : {}),
   };
 }
@@ -82,6 +90,7 @@ export function vocalRegion(buffer: AudioBuffer, clip: Clip, bpm: number) {
       length,
       sampleRate: sr,
     });
+  if (available <= 0) return out;
   for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
     const input = buffer.getChannelData(channel),
       output = out.getChannelData(channel);

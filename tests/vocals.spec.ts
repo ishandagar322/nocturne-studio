@@ -362,3 +362,50 @@ test("phrase materialization and stretching respect a reversed split's source bo
     expect(region.peak).toBeCloseTo(0.2, 5);
   }
 });
+
+test("comping over a reversed clip's silent tail keeps recovery valid and the remainder silent", async ({
+  page,
+}) => {
+  const result = await page.evaluate(async () => {
+    const { createProject, compTake, validateProject, vocalRegion } =
+      await import("/tests/harness.ts" as string);
+    const p = createProject(5),
+      t = p.tracks[0],
+      base = t.clips[0];
+    t.clips = [
+      {
+        ...base,
+        audio: "tail",
+        start: 0,
+        length: 8,
+        offset: 0.5,
+        sourceEnd: 1,
+        reverse: true,
+      },
+    ];
+    const take = {
+      ...base,
+      id: "new-take",
+      audio: "take",
+      start: 2,
+      length: 2,
+      offset: 0,
+    };
+    compTake(t, take, 2, 4);
+    const tail = t.clips.find((c) => c.start === 4)!;
+    const buffer = new AudioBuffer({
+      length: 44100,
+      sampleRate: 44100,
+      numberOfChannels: 1,
+    });
+    buffer.getChannelData(0).fill(0.8);
+    return {
+      valid: validateProject(p),
+      peak: vocalRegion(buffer, tail, 120)
+        .getChannelData(0)
+        .reduce((max: number, v: number) => Math.max(max, Math.abs(v)), 0),
+    };
+  });
+  expect(result.valid).toBe(true);
+  expect(result.peak).toBe(0);
+});

@@ -222,7 +222,16 @@ export default function PitchLab({
             <line
               key={i}
               x1={(f.time / buffer.duration) * 770 + 30}
-              x2={((f.time + 0.075) / buffer.duration) * 770 + 30}
+              x2={
+                (Math.min(
+                  f.time + 0.01,
+                  frames[i + 1]?.time ?? buffer.duration,
+                  buffer.duration,
+                ) /
+                  buffer.duration) *
+                  770 +
+                30
+              }
               y1={((max - f.midi) / (max - min)) * 130}
               y2={((max - f.midi) / (max - min)) * 130}
               stroke={track.color}

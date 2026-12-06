@@ -1,6 +1,35 @@
 import { frequency } from "./audio";
 import type { Track } from "./model";
 
+const airBuffers = new WeakMap<BaseAudioContext, Map<number, AudioBuffer>>();
+function airBuffer(ctx: BaseAudioContext, variant: number) {
+  let buffers = airBuffers.get(ctx);
+  if (!buffers) {
+    buffers = new Map();
+    airBuffers.set(ctx, buffers);
+  }
+  if (buffers.has(variant)) return buffers.get(variant)!;
+  // A short filtered-noise loop, not a seconds-long pitched PCM render.
+  const buffer = ctx.createBuffer(
+    1,
+    Math.ceil(ctx.sampleRate * 0.25),
+    ctx.sampleRate,
+  );
+  const data = buffer.getChannelData(0);
+  let seed = 3719 + variant * 7919,
+    filtered = 0;
+  for (let i = 0; i < data.length; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
+    filtered += 0.045 * ((seed >>> 0) / 2147483648 - 1 - filtered);
+    data[i] = filtered;
+  }
+  for (let i = 0; i < 128; i++)
+    data[data.length - 128 + i] =
+      data[data.length - 128 + i] * (1 - i / 127) + (data[i] * i) / 127;
+  buffers.set(variant, buffer);
+  return buffer;
+}
+
 // Native oscillators express the melodic presets without synthesizing seconds
 // of PCM on keydown. Harmonics, FM, decay, and detuning follow their preset
 // families; the voice's outer envelope handles sustain and key release.
@@ -16,8 +45,18 @@ export function pianoOscillators(
       frequency(pitch + track.detune / 100) *
       (instrument === "sub" ? 1 : 1 + variant * 0.002),
     at = ctx.currentTime,
-    sources: OscillatorNode[] = [],
+    sources: AudioScheduledSourceNode[] = [],
     nodes: AudioNode[] = [];
+  if (instrument === "vintage") {
+    const saturation = ctx.createWaveShaper();
+    saturation.curve = Float32Array.from(
+      { length: 4096 },
+      (_, i) => Math.tanh((((i / 4095) * 2 - 1) * 1.6) / 0.65) * 0.7 * 0.65,
+    );
+    saturation.connect(destination);
+    destination = saturation;
+    nodes.push(saturation);
+  }
   const sine = (
     hz: number,
     level: number,
@@ -57,6 +96,7 @@ export function pianoOscillators(
     oscillator.connect(gain).connect(destination);
     sources.push(oscillator);
     nodes.push(oscillator, gain);
+    return oscillator;
   };
   if (
     ["grand", "electric", "rhodes", "vintage", "synthpiano"].includes(
@@ -110,10 +150,21 @@ export function pianoOscillators(
     const partials = Array.from({ length: soft ? 9 : 15 }, (_, h) =>
       h && f * h < ctx.sampleRate / 2 ? 1 / h ** (soft ? 2 : 1.5) : 0,
     );
-    harmonic(partials, 0.65 * 0.45);
+    const carrier = harmonic(partials, 0.65 * 0.45);
     harmonic(partials, 0.65 * 0.45 * 0.5, 1.004);
-    if (instrument === "wavetable") fm(sources[0], 3, 0.5);
+    if (instrument === "wavetable") fm(carrier, 3, 0.5);
     if (instrument === "reese") sine(f * 0.997, 0.65 * 0.3);
+    if (instrument === "ambient") {
+      const air = ctx.createBufferSource(),
+        gain = ctx.createGain();
+      air.buffer = airBuffer(ctx, variant);
+      air.loop = true;
+      air.loopStart = 128 / ctx.sampleRate;
+      gain.gain.value = 0.65 * 0.45 * 0.12;
+      air.connect(gain).connect(destination);
+      sources.push(air);
+      nodes.push(air, gain);
+    }
   }
   return { sources, nodes };
 }

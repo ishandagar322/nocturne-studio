@@ -137,8 +137,11 @@ test("cold melodic keys start without synchronously rendering long PCM buffers",
     for (const [, instrument] of instruments.slice(0, 21)) {
       const ctx = new OfflineAudioContext(1, 11025, 44100);
       // A fresh pitch/preset must not generate seconds of PCM on keydown.
-      ctx.createBuffer = () => {
-        throw new Error("Blocking PCM synthesis on keydown");
+      const createBuffer = ctx.createBuffer.bind(ctx);
+      ctx.createBuffer = (channels: number, frames: number, rate: number) => {
+        if (frames > rate * 0.3)
+          throw new Error("Blocking PCM synthesis on keydown");
+        return createBuffer(channels, frames, rate);
       };
       pianoVoice(
         ctx,
@@ -257,4 +260,41 @@ test("held Long 808 auditions do not fade at the old short preview boundary", as
   });
   expect(result.held).toBeGreaterThan(0.01);
   expect(result.released).toBeLessThan(0.000001);
+});
+
+test("live Tape keys and Air texture preserve their distinguishing sound layers", async ({
+  page,
+}) => {
+  const difference = await page.evaluate(async () => {
+    const { pianoVoice, makeTrack } = await import(
+      "/tests/harness.ts" as string
+    );
+    const render = async (instrument: string) => {
+      const ctx = new OfflineAudioContext(1, 22050, 22050);
+      pianoVoice(
+        ctx,
+        { ...makeTrack("grand"), instrument },
+        60,
+        ctx.destination,
+      );
+      return (await ctx.startRendering()).getChannelData(0);
+    };
+    const compare = async (a: string, b: string) => {
+      const first = await render(a),
+        second = await render(b);
+      return Math.sqrt(
+        first.reduce(
+          (sum: number, value: number, i: number) =>
+            sum + (value - second[i]) ** 2,
+          0,
+        ) / first.length,
+      );
+    };
+    return {
+      tape: await compare("grand", "vintage"),
+      air: await compare("pad", "ambient"),
+    };
+  });
+  expect(difference.tape).toBeGreaterThan(0.001);
+  expect(difference.air).toBeGreaterThan(0.00001);
 });

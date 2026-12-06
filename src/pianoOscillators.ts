@@ -18,13 +18,20 @@ export function pianoOscillators(
     at = ctx.currentTime,
     sources: OscillatorNode[] = [],
     nodes: AudioNode[] = [];
-  const sine = (hz: number, level: number, decay = 0, target = destination) => {
+  const sine = (
+    hz: number,
+    level: number,
+    decay = 0,
+    target: AudioNode | AudioParam = destination,
+  ) => {
     const oscillator = ctx.createOscillator(),
       gain = ctx.createGain();
     oscillator.frequency.value = hz;
     gain.gain.setValueAtTime(level, at);
     if (decay) gain.gain.setTargetAtTime(0, at, 1 / decay);
-    oscillator.connect(gain).connect(target);
+    oscillator.connect(gain);
+    if (target instanceof AudioParam) gain.connect(target);
+    else gain.connect(target);
     sources.push(oscillator);
     nodes.push(oscillator, gain);
     return oscillator;

@@ -22,8 +22,12 @@ import {
   quantizeNotes,
 } from "./piano";
 import "./PianoRoll.css";
+import { keyboardPitch, pianoKeys } from "./pianoKeyboard";
+import { usePianoKeyboard } from "./usePianoKeyboard";
 
-export default function PianoRoll(props: EditorProps) {
+type PianoProps = EditorProps & { keyboardEnabled?: boolean };
+
+export default function PianoRoll(props: PianoProps) {
   return (
     <PatternEditor key={`${props.track.id}-${props.pattern.id}`} {...props} />
   );
@@ -38,7 +42,9 @@ function PatternEditor({
   setSelectedNote,
   position,
   clip,
-}: EditorProps) {
+  notify,
+  keyboardEnabled = true,
+}: PianoProps) {
   const [grid, setGrid] = useState(0.25),
     [locked, setLocked] = useState(true),
     [tool, setTool] = useState("draw"),
@@ -59,6 +65,21 @@ function PatternEditor({
           6,
       ),
     );
+  const keyboard = usePianoKeyboard({
+    track,
+    root: project.key,
+    scale: project.scale,
+    locked,
+    enabled: keyboardEnabled,
+    master: project.master,
+    notify,
+  });
+  const keyLabels = new Map<number, string[]>();
+  for (const [code, label] of pianoKeys) {
+    const raw = keyboardPitch(code, keyboard.octave)!;
+    const pitch = locked ? nearestScale(raw, project.key, project.scale) : raw;
+    keyLabels.set(pitch, [...(keyLabels.get(pitch) || []), label]);
+  }
   const scroll = useRef<HTMLDivElement>(null),
     px = 50,
     row = 18;
@@ -270,6 +291,49 @@ function PatternEditor({
           </select>
         </div>
       </div>
+      <div className="keyboard-toolbar" aria-label="Computer piano keyboard">
+        <strong>Computer keys</strong>
+        <span className="keyboard-legend" aria-label="Piano key mapping">
+          {pianoKeys.map(([code, label]) => {
+            const raw = keyboardPitch(code, keyboard.octave)!;
+            const pitch = locked
+              ? nearestScale(raw, project.key, project.scale)
+              : raw;
+            return (
+              <kbd
+                key={code}
+                className={
+                  keyboard.pressedCodes.includes(code) ? "pressed" : ""
+                }
+                title={`${label}: ${noteName(pitch)}`}
+              >
+                {label}
+              </kbd>
+            );
+          })}
+        </span>
+        <span className="keyboard-octave">
+          <button
+            aria-label="Lower computer keyboard octave"
+            disabled={keyboard.octave === 0}
+            onClick={() => keyboard.setOctave((o) => Math.max(0, o - 1))}
+          >
+            −
+          </button>
+          <span>Octave {keyboard.octave}</span>
+          <button
+            aria-label="Raise computer keyboard octave"
+            disabled={keyboard.octave === 8}
+            onClick={() => keyboard.setOctave((o) => Math.min(8, o + 1))}
+          >
+            +
+          </button>
+        </span>
+        <span>
+          Z / X octave · Hold to play · Audition only
+          {locked ? " · Scale lock on" : ""}
+        </span>
+      </div>
       <div className="chord-toolbar">
         <strong>Chord help</strong>
         <select
@@ -380,16 +444,17 @@ function PatternEditor({
             {pitches.map((pitch) => (
               <button
                 key={pitch}
-                className={
-                  [1, 3, 6, 8, 10].includes(pitch % 12) ? "black" : "white"
-                }
+                className={`${[1, 3, 6, 8, 10].includes(pitch % 12) ? "black" : "white"} ${keyboard.pressed.includes(pitch) ? "key-pressed" : ""}`}
                 style={{ height: row }}
                 onPointerDown={() =>
                   void engine.preview(track.instrument, pitch, 0.35)
                 }
-                title={`Play ${noteName(pitch)}`}
+                title={`Play ${noteName(pitch)}${keyLabels.has(pitch) ? ` (${keyLabels.get(pitch)!.join(" / ")})` : ""}`}
               >
                 {noteName(pitch)}
+                {keyLabels.has(pitch) && (
+                  <small>{keyLabels.get(pitch)!.join("/")}</small>
+                )}
               </button>
             ))}
           </div>

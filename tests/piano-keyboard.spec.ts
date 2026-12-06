@@ -125,3 +125,39 @@ test("computer piano auditions the selected sample region at its tuned pitch", a
   expect(result.length).toBeCloseTo(0.6, 3);
   expect(result.audible).toBe(true);
 });
+
+test("cold melodic keys start without synchronously rendering long PCM buffers", async ({
+  page,
+}) => {
+  const results = await page.evaluate(async () => {
+    const { pianoVoice, makeTrack, instruments } = await import(
+      "/tests/harness.ts" as string
+    );
+    const results = [];
+    for (const [, instrument] of instruments.slice(0, 21)) {
+      const ctx = new OfflineAudioContext(1, 11025, 44100);
+      // A fresh pitch/preset must not generate seconds of PCM on keydown.
+      ctx.createBuffer = () => {
+        throw new Error("Blocking PCM synthesis on keydown");
+      };
+      pianoVoice(
+        ctx,
+        { ...makeTrack(instrument), attack: 0.003, variant: 3 },
+        63,
+        ctx.destination,
+      );
+      const buffer = await ctx.startRendering();
+      const data = buffer.getChannelData(0);
+      results.push({
+        instrument,
+        finite: data.every(Number.isFinite),
+        audible: data.some((value: number) => Math.abs(value) > 0.001),
+      });
+    }
+    return results;
+  });
+  for (const result of results) {
+    expect(result.finite, result.instrument).toBe(true);
+    expect(result.audible, result.instrument).toBe(true);
+  }
+});

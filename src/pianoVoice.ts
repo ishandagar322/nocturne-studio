@@ -19,11 +19,7 @@ export function pianoVoice(
     filter = ctx.createBiquadFilter(),
     pan = ctx.createStereoPanner();
   let sources: AudioScheduledSourceNode[], nodes: AudioNode[];
-  if (
-    sample ||
-    isDrum(track.instrument) ||
-    ["808", "riser", "impact", "vinyl"].includes(track.instrument)
-  ) {
+  if (sample || isDrum(track.instrument)) {
     const source = ctx.createBufferSource();
     source.buffer =
       sample ||
@@ -31,7 +27,7 @@ export function pianoVoice(
         ctx,
         track.instrument,
         pitch + track.detune / 100,
-        isDrum(track.instrument) ? 0.7 : 8,
+        0.7,
         track.variant ?? 0,
       );
     source.playbackRate.value = track.sample

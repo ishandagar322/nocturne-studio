@@ -126,7 +126,7 @@ test("computer piano auditions the selected sample region at its tuned pitch", a
   expect(result.audible).toBe(true);
 });
 
-test("cold melodic keys start without synchronously rendering long PCM buffers", async ({
+test("cold melodic, 808, and FX keys start without rendering long PCM buffers", async ({
   page,
 }) => {
   const results = await page.evaluate(async () => {
@@ -134,7 +134,9 @@ test("cold melodic keys start without synchronously rendering long PCM buffers",
       "/tests/harness.ts" as string
     );
     const results = [];
-    for (const [, instrument] of instruments.slice(0, 21)) {
+    for (const [family, instrument] of instruments.filter(
+      ([family]) => family !== "Drums",
+    )) {
       const ctx = new OfflineAudioContext(1, 11025, 44100);
       // A fresh pitch/preset must not generate seconds of PCM on keydown.
       const createBuffer = ctx.createBuffer.bind(ctx);
@@ -152,7 +154,7 @@ test("cold melodic keys start without synchronously rendering long PCM buffers",
       const buffer = await ctx.startRendering();
       const data = buffer.getChannelData(0);
       results.push({
-        instrument,
+        instrument: `${family}: ${instrument}`,
         finite: data.every(Number.isFinite),
         audible: data.some((value: number) => Math.abs(value) > 0.001),
       });

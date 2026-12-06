@@ -1,14 +1,15 @@
 import { frequency } from "./audio";
 import type { Track } from "./model";
 
-const airBuffers = new WeakMap<BaseAudioContext, Map<number, AudioBuffer>>();
-function airBuffer(ctx: BaseAudioContext, variant: number) {
+const airBuffers = new WeakMap<BaseAudioContext, Map<string, AudioBuffer>>();
+function airBuffer(ctx: BaseAudioContext, variant: number, texture = "air") {
   let buffers = airBuffers.get(ctx);
   if (!buffers) {
     buffers = new Map();
     airBuffers.set(ctx, buffers);
   }
-  if (buffers.has(variant)) return buffers.get(variant)!;
+  const key = `${variant}-${texture}`;
+  if (buffers.has(key)) return buffers.get(key)!;
   // A short filtered-noise loop, not a seconds-long pitched PCM render.
   const buffer = ctx.createBuffer(
     1,
@@ -17,16 +18,24 @@ function airBuffer(ctx: BaseAudioContext, variant: number) {
   );
   const data = buffer.getChannelData(0);
   let seed = 3719 + variant * 7919,
-    filtered = 0;
+    filtered = 0,
+    previous = 0;
   for (let i = 0; i < data.length; i++) {
     seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
-    filtered += 0.045 * ((seed >>> 0) / 2147483648 - 1 - filtered);
-    data[i] = filtered;
+    const random = (seed >>> 0) / 2147483648 - 1;
+    filtered += 0.045 * (random - filtered);
+    data[i] =
+      texture === "high"
+        ? random - previous
+        : texture === "vinyl"
+          ? filtered * 0.45 + (Math.abs(random) > 0.999 ? random * 0.12 : 0)
+          : filtered;
+    previous = random;
   }
   for (let i = 0; i < 128; i++)
     data[data.length - 128 + i] =
       data[data.length - 128 + i] * (1 - i / 127) + (data[i] * i) / 127;
-  buffers.set(variant, buffer);
+  buffers.set(key, buffer);
   return buffer;
 }
 
@@ -43,7 +52,7 @@ export function pianoOscillators(
     variant = track.variant ?? 0,
     f =
       frequency(pitch + track.detune / 100) *
-      (instrument === "sub" ? 1 : 1 + variant * 0.002),
+      (["sub", "808"].includes(instrument) ? 1 : 1 + variant * 0.002),
     at = ctx.currentTime,
     sources: AudioScheduledSourceNode[] = [],
     nodes: AudioNode[] = [];
@@ -81,6 +90,19 @@ export function pianoOscillators(
     depth: number,
     decay = 0,
   ) => sine(f * ratio, depth * f * ratio, decay, carrier.frequency);
+  const noise = (level: number, decay = 0, texture = "air") => {
+    const source = ctx.createBufferSource(),
+      gain = ctx.createGain();
+    source.buffer = airBuffer(ctx, variant, texture);
+    source.loop = true;
+    source.loopStart = 128 / ctx.sampleRate;
+    gain.gain.setValueAtTime(level, at);
+    if (decay) gain.gain.setTargetAtTime(0, at, 1 / decay);
+    source.connect(gain).connect(destination);
+    sources.push(source);
+    nodes.push(source, gain);
+    return gain.gain;
+  };
   const harmonic = (partials: number[], level: number, detune = 1) => {
     const oscillator = ctx.createOscillator(),
       gain = ctx.createGain();
@@ -98,7 +120,51 @@ export function pianoOscillators(
     nodes.push(oscillator, gain);
     return oscillator;
   };
-  if (
+  if (instrument === "808") {
+    const voice = variant % 16,
+      tail = [
+        1, 1.4, 0.55, 1.8, 0.8, 0.65, 0.42, 1.6, 0.7, 0.35, 1.2, 1.9, 0.5, 0.6,
+        1.5, 2.2,
+      ][voice],
+      drive = [
+        1, 1.5, 1, 1.1, 0.8, 3.2, 5, 1.5, 3.8, 1.8, 1, 2.5, 3, 0.7, 6, 2,
+      ][voice],
+      shape = ctx.createWaveShaper(),
+      envelope = ctx.createGain();
+    shape.curve = Float32Array.from(
+      { length: 4096 },
+      (_, i) =>
+        Math.tanh((((i / 4095) * 2 - 1) / 0.65) * 1.3 * drive) * 0.8 * 0.65,
+    );
+    envelope.gain.setValueAtTime(1, at);
+    envelope.gain.setTargetAtTime(
+      0,
+      at,
+      1 / (voice === 2 || voice === 9 ? 6 : 0.12 / tail),
+    );
+    shape.connect(envelope).connect(destination);
+    nodes.push(shape, envelope);
+    // The original phase transient is a decaying frequency offset on the
+    // fundamental only. Keep it and each variant's drive/tail on native nodes.
+    const bass = sine(f + (0.9 * 30) / (2 * Math.PI), 0.65, 0, shape);
+    bass.frequency.setTargetAtTime(f, at, 1 / 30);
+    sine(f * 2, 0.65 * (0.05 + (voice % 4) * 0.09), 0, shape);
+    if (voice > 7) sine(f * 3, 0.65 * 0.08, 0, shape);
+  } else if (instrument === "vinyl") {
+    noise(0.65, 0, "vinyl");
+  } else if (instrument === "riser") {
+    const level = noise(0, 0, "high");
+    level.linearRampToValueAtTime(0.65 * 0.3, at + 8.5);
+  } else if (instrument === "impact") {
+    const voice = variant % 16,
+      tone = [
+        1, 1.22, 0.82, 1.5, 0.65, 0.92, 1.8, 0.72, 1.12, 1.6, 0.55, 1.35, 2,
+        0.76, 0.9, 1.7,
+      ][voice],
+      impact = sine(43 * tone + 70 + voice * 8, 0.65, 3);
+    impact.frequency.setTargetAtTime(43 * tone, at, 0.018);
+    noise(0.65 * 0.2, 170, "high");
+  } else if (
     ["grand", "electric", "rhodes", "vintage", "synthpiano"].includes(
       instrument,
     )
@@ -155,15 +221,7 @@ export function pianoOscillators(
     if (instrument === "wavetable") fm(carrier, 3, 0.5);
     if (instrument === "reese") sine(f * 0.997, 0.65 * 0.3);
     if (instrument === "ambient") {
-      const air = ctx.createBufferSource(),
-        gain = ctx.createGain();
-      air.buffer = airBuffer(ctx, variant);
-      air.loop = true;
-      air.loopStart = 128 / ctx.sampleRate;
-      gain.gain.value = 0.65 * 0.45 * 0.12;
-      air.connect(gain).connect(destination);
-      sources.push(air);
-      nodes.push(air, gain);
+      noise(0.65 * 0.45 * 0.12);
     }
   }
   return { sources, nodes };

@@ -37,7 +37,15 @@ test("editor expansion and resizing keep track lanes and lower controls reachabl
   await expect.poll(async () => (await geometry()).editorHeight).toBe(600);
   expect((await geometry()).lanes).toBeGreaterThanOrEqual(64);
   expect((await geometry()).velocityInsideEditor).toBe(true);
+  const grip = (await page.locator(".panel-resizer").boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2 + 120);
+  await page.mouse.up();
+  await expect.poll(async () => (await geometry()).editorHeight).toBe(480);
+  // A manually enlarged pane must reduce on the first toggle, not grow again.
   await toggle.click();
+  await expect.poll(async () => (await geometry()).editorHeight).toBe(325);
 
   // Smaller than the usable minimum for both panes: native outer scrolling
   // must replace hidden overflow, not squeeze the ruler over every lane.

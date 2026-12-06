@@ -589,7 +589,7 @@ export default function Studio() {
               </nav>
               <IconButton
                 label="Expand or reduce editor"
-                onClick={() => setPanelHeight(panelHeight === 600 ? null : 600)}
+                onClick={() => setPanelHeight(editorHeight > 400 ? null : 600)}
               >
                 <Maximize2 size={13} />
               </IconButton>

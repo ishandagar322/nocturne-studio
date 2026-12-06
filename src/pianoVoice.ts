@@ -31,7 +31,7 @@ export function pianoVoice(
         ctx,
         track.instrument,
         pitch + track.detune / 100,
-        0.7,
+        isDrum(track.instrument) ? 0.7 : 8,
         track.variant ?? 0,
       );
     source.playbackRate.value = track.sample

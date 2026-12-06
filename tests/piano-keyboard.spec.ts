@@ -224,3 +224,37 @@ test("selected note controls remain reachable in a compact piano roll", async ({
     panelBox.y + panelBox.height,
   );
 });
+
+test("held Long 808 auditions do not fade at the old short preview boundary", async ({
+  page,
+}) => {
+  const result = await page.evaluate(async () => {
+    const { pianoVoice, makeTrack } = await import(
+      "/tests/harness.ts" as string
+    );
+    const ctx = new OfflineAudioContext(1, 3 * 22050, 22050);
+    const voice = pianoVoice(
+      ctx,
+      { ...makeTrack("808"), release: 0.02 },
+      36,
+      ctx.destination,
+    );
+    const release = ctx.suspend(2.2).then(async () => {
+      voice.release();
+      await ctx.resume();
+    });
+    const rendering = ctx.startRendering();
+    await release;
+    const buffer = await rendering;
+    const rms = (start: number, end: number) => {
+      const data = buffer.getChannelData(0).slice(start * 22050, end * 22050);
+      return Math.sqrt(
+        data.reduce((sum: number, value: number) => sum + value * value, 0) /
+          data.length,
+      );
+    };
+    return { held: rms(1.8, 2), released: rms(2.5, 2.7) };
+  });
+  expect(result.held).toBeGreaterThan(0.01);
+  expect(result.released).toBeLessThan(0.000001);
+});

@@ -53,6 +53,15 @@
   flex-shrink: 0;
   font-size: 10px;
 }
+/* Extra keyboard help must not push velocity or note properties out of a
+   shortened editor. The grid keeps its own two-axis scrolling; overflow from
+   the fixed-height controls belongs to the editor, not the clipped panel. */
+.piano-editor {
+  overflow-y: auto;
+}
+.piano-editor .note-properties {
+  overflow-x: auto;
+}
 .keyboard-toolbar strong {
   color: var(--text);
   font-weight: 500;

@@ -201,3 +201,26 @@ test("octave shifts and note edits preserve held voices, with no late notes afte
   expect(result.disabled.pressed).toEqual([]);
   expect(result.disabled.starts).toBe(result.starts);
 });
+
+test("selected note controls remain reachable in a compact piano roll", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const panel = page.locator(".bottom-panel");
+  await panel.evaluate((element) => {
+    (element as HTMLElement).style.height = "250px";
+  });
+  await page.locator(".midi-note").first().click();
+  const velocity = page.getByRole("spinbutton", {
+    name: "Selected note velocity",
+  });
+  await velocity.scrollIntoViewIfNeeded();
+  await velocity.fill("63");
+  await expect(velocity).toHaveValue("63");
+  const inputBox = (await velocity.boundingBox())!,
+    panelBox = (await panel.boundingBox())!;
+  expect(inputBox.y).toBeGreaterThanOrEqual(panelBox.y);
+  expect(inputBox.y + inputBox.height).toBeLessThanOrEqual(
+    panelBox.y + panelBox.height,
+  );
+});

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   Play,
   Pause,
@@ -89,12 +89,26 @@ export default function Studio() {
       () => window.innerWidth > 1050,
     ),
     [automation, setAutomation] = useState(false),
-    [panelHeight, setPanelHeight] = useState(325),
+    [panelHeight, setPanelHeight] = useState<number | null>(null),
     [intro, setIntro] = useState(
       () => !localStorage.getItem("nocturne-intro-dismissed"),
     ),
     [metro, setMetro] = useState(false);
   const [dismissedEmpty, setDismissedEmpty] = useState("");
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  const [workspaceHeight, setWorkspaceHeight] = useState(0);
+  useLayoutEffect(() => {
+    const workspace = workspaceRef.current!;
+    const observer = new ResizeObserver(([entry]) =>
+      setWorkspaceHeight(entry.contentRect.height),
+    );
+    observer.observe(workspace);
+    return () => observer.disconnect();
+  }, []);
+  // Auto-fit the default editor while keeping usable track lanes. Honor an
+  // explicit expansion/drag using native outer scrolling rather than clipping.
+  const editorHeight =
+    panelHeight ?? Math.min(325, Math.max(300, workspaceHeight - 220 - 6));
   const empty = project.tracks.every((t) =>
     t.clips.every(
       (c) =>
@@ -523,7 +537,7 @@ export default function Studio() {
             />
           )}
         </div>
-        <div className="center-workspace">
+        <div className="center-workspace" ref={workspaceRef}>
           <Arrangement
             project={project}
             edit={edit}
@@ -546,13 +560,10 @@ export default function Studio() {
             className="panel-resizer"
             onPointerDown={(e) => {
               const y = e.clientY,
-                h = panelHeight;
+                h = editorHeight;
               const move = (event: PointerEvent) =>
                 setPanelHeight(
-                  Math.max(
-                    190,
-                    Math.min(window.innerHeight - 260, h + y - event.clientY),
-                  ),
+                  Math.max(300, Math.min(600, h + y - event.clientY)),
                 );
               const end = () => window.removeEventListener("pointermove", move);
               window.addEventListener("pointermove", move);
@@ -561,7 +572,7 @@ export default function Studio() {
           >
             <i />
           </div>
-          <section className="bottom-panel" style={{ height: panelHeight }}>
+          <section className="bottom-panel" style={{ height: editorHeight }}>
             <div className="panel-tab-bar">
               <nav>
                 {tabs.map((tab) => (
@@ -578,13 +589,7 @@ export default function Studio() {
               </nav>
               <IconButton
                 label="Expand or reduce editor"
-                onClick={() =>
-                  setPanelHeight(
-                    panelHeight > 400
-                      ? 325
-                      : Math.min(600, window.innerHeight - 260),
-                  )
-                }
+                onClick={() => setPanelHeight(editorHeight > 400 ? null : 600)}
               >
                 <Maximize2 size={13} />
               </IconButton>

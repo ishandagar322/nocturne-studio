@@ -558,6 +558,7 @@
 }
 .main-workspace {
   display: grid;
+  grid-template-rows: minmax(0, 1fr);
   flex: 1;
   min-height: 0;
   overflow: hidden;
@@ -565,6 +566,7 @@
 .library-wrapper,
 .inspector-wrapper {
   overflow: hidden;
+  min-height: 0;
   min-width: 0;
 }
 .library {
@@ -574,6 +576,10 @@
   background: #1b1c22;
   border-right: 1px solid var(--border);
   padding-top: 16px;
+  overflow: auto;
+}
+.library > * {
+  flex-shrink: 0;
 }
 .library-heading {
   display: flex;
@@ -705,8 +711,8 @@
 }
 .sound-list {
   overflow: auto;
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 160px;
+  min-height: 160px;
 }
 .sound-row {
   display: flex;
@@ -820,7 +826,8 @@
   padding: 6px;
 }
 .instrument-list {
-  flex: 1;
+  flex: 1 0 160px;
+  min-height: 160px;
   overflow: auto;
   padding: 0 12px;
 }
@@ -847,13 +854,13 @@
   flex-direction: column;
   min-height: 0;
   min-width: 0;
-  overflow: hidden;
+  overflow: auto;
 }
 .arrangement {
   display: flex;
   flex-direction: column;
   flex: 1;
-  min-height: 120px;
+  min-height: 220px;
   overflow: hidden;
   background: #17181e;
 }
@@ -1306,7 +1313,7 @@
 .bottom-panel {
   display: flex;
   flex-direction: column;
-  min-height: 180px;
+  min-height: 300px;
   flex-shrink: 0;
   background: #1b1c22;
   overflow: hidden;
@@ -3263,9 +3270,6 @@
   .track-row {
     min-height: 80px;
   }
-  .bottom-panel {
-    min-height: 360px;
-  }
 }
 @media (max-width: 1250px) {
   .header-center {
@@ -3617,7 +3621,7 @@
     display: none;
   }
   .arrangement {
-    min-height: 170px;
+    min-height: 220px;
   }
   .workspace-toolbar {
     height: 38px;

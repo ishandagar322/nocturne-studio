@@ -161,3 +161,43 @@ test("cold melodic keys start without synchronously rendering long PCM buffers",
     expect(result.audible, result.instrument).toBe(true);
   }
 });
+
+test("octave shifts and note edits preserve held voices, with no late notes after disable", async ({
+  page,
+}) => {
+  const result = await page.evaluate(async () => {
+    const { keyboardHarness } = await import(
+      "/tests/keyboardHarness.ts" as string
+    );
+    const harness = keyboardHarness();
+    harness.down("KeyA");
+    await Promise.resolve();
+    const before = harness.snapshot();
+    harness.down("KeyX");
+    harness.editNotes();
+    const after = harness.snapshot();
+    harness.down("KeyG");
+    await Promise.resolve();
+    const chord = harness.snapshot();
+    harness.up("KeyA");
+    const released = harness.snapshot();
+    harness.up("KeyG");
+    harness.pauseInit();
+    harness.down("KeyJ");
+    const starts = harness.snapshot().starts;
+    harness.enabled(false);
+    harness.resumeInit();
+    await Promise.resolve();
+    const disabled = harness.snapshot();
+    await harness.dispose();
+    return { before, after, chord, released, starts, disabled };
+  });
+  expect(result.before.pressed).toEqual([60]);
+  expect(result.after.pressed).toEqual([60]);
+  expect(result.after.stops).toBe(result.before.stops);
+  expect(result.after.octave).toBe(5);
+  expect(result.chord.pressed).toEqual([60, 79]);
+  expect(result.released.pressed).toEqual([79]);
+  expect(result.disabled.pressed).toEqual([]);
+  expect(result.disabled.starts).toBe(result.starts);
+});

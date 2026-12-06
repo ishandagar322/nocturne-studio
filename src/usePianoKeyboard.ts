@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useEffectEvent, useState } from "react";
 import { engine, nearestScale } from "./audio";
 import type { Track } from "./model";
 import { isTypingTarget, keyboardPitch } from "./pianoKeyboard";
@@ -38,15 +38,30 @@ export function usePianoKeyboard({
   notify: (message: string) => void;
 }) {
   const [octave, setOctave] = useState(4);
-  const [pressed, setPressed] = useState<number[]>([]);
-  useEffect(() => {
+  const [heldKeys, setHeldKeys] = useState<{ code: string; pitch: number }[]>(
+    [],
+  );
+  // Editing notes or moving the playing octave changes future notes, not the
+  // already-held voices. Keep listener lifetime separate from these settings.
+  const settings = useEffectEvent(() => ({
+    track,
+    root,
+    scale,
+    locked,
+    master,
+    octave,
+    notify,
+  }));
+  useLayoutEffect(() => {
     if (!enabled) return;
     const held = new Map<
       string,
       { pitch: number; cancelled: boolean; release?: () => void }
     >();
     const refresh = () =>
-      setPressed(Array.from(held.values(), (voice) => voice.pitch));
+      setHeldKeys(
+        Array.from(held, ([code, voice]) => ({ code, pitch: voice.pitch })),
+      );
     const stopAll = () => {
       for (const voice of held.values()) {
         voice.cancelled = true;
@@ -56,6 +71,7 @@ export function usePianoKeyboard({
       refresh();
     };
     const keydown = (event: KeyboardEvent) => {
+      const { track, root, scale, locked, master, octave, notify } = settings();
       if (
         event.defaultPrevented ||
         event.isComposing ||
@@ -137,6 +153,11 @@ export function usePianoKeyboard({
       document.removeEventListener("visibilitychange", visibility);
       document.removeEventListener("focusin", focus);
     };
-  }, [enabled, track, root, scale, locked, master, octave, notify]);
-  return { octave, setOctave, pressed };
+  }, [enabled, track.id]);
+  return {
+    octave,
+    setOctave,
+    pressed: heldKeys.map((key) => key.pitch),
+    pressedCodes: heldKeys.map((key) => key.code),
+  };
 }

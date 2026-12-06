@@ -302,7 +302,9 @@ function PatternEditor({
             return (
               <kbd
                 key={code}
-                className={keyboard.pressed.includes(pitch) ? "pressed" : ""}
+                className={
+                  keyboard.pressedCodes.includes(code) ? "pressed" : ""
+                }
                 title={`${label}: ${noteName(pitch)}`}
               >
                 {label}

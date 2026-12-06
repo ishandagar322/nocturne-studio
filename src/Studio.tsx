@@ -652,7 +652,12 @@ export default function Studio() {
                       : `${keys[project.key]} ${project.scale} · ${pattern.length / 4} bars`}
                   </span>
                 </div>
-                {panel === "piano" && <PianoRoll {...s.editorProps} />}
+                {panel === "piano" && (
+                  <PianoRoll
+                    {...s.editorProps}
+                    keyboardEnabled={!modal && !menu}
+                  />
+                )}
                 {panel === "drums" && <Sequencer {...s.editorProps} />}
                 {panel === "mixer" && (
                   <Mixer

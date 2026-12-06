@@ -8,3 +8,5 @@ export * from "../src/pitch";
 export * from "../src/generate";
 export * from "../src/vocals";
 export * from "../src/tuning";
+export * from "../src/pianoVoice";
+export * from "../src/pianoKeyboard";

@@ -1,0 +1,127 @@
+import { expect, test } from "@playwright/test";
+
+test.beforeEach(async ({ page }) => {
+  await page.goto("/tests/harness.html");
+});
+
+test("computer piano is chromatic, octave-shifted, and ignores typing controls", async ({
+  page,
+}) => {
+  const result = await page.evaluate(async () => {
+    const { keyboardPitch, pianoKeys, isTypingTarget } = await import(
+      "/src/pianoKeyboard.ts" as string
+    );
+    const controls = ["input", "textarea", "select"].map((tag) =>
+      document.createElement(tag),
+    );
+    const editable = document.createElement("div");
+    editable.contentEditable = "true";
+    const child = document.createElement("span");
+    editable.append(child);
+    document.body.append(editable);
+    return {
+      pitches: pianoKeys.map(([code]: [string, string]) =>
+        keyboardPitch(code, 4),
+      ),
+      range: [keyboardPitch("KeyA", 0), keyboardPitch("Semicolon", 8)],
+      nonPiano: ["Space", "Delete", "KeyZ", "KeyX"].map((code) =>
+        keyboardPitch(code, 4),
+      ),
+      typing: [...controls, editable, child].map(isTypingTarget),
+      ordinary: isTypingTarget(document.body),
+    };
+  });
+  expect(result.pitches).toEqual(Array.from({ length: 17 }, (_, i) => 60 + i));
+  expect(result.range).toEqual([12, 124]);
+  expect(result.nonPiano).toEqual([null, null, null, null]);
+  expect(result.typing.every(Boolean)).toBe(true);
+  expect(result.ordinary).toBe(false);
+});
+
+test("held voices release independently without stopping the other chord notes", async ({
+  page,
+}) => {
+  const result = await page.evaluate(async () => {
+    const { pianoVoice, makeTrack } = await import(
+      "/tests/harness.ts" as string
+    );
+    const ctx = new OfflineAudioContext(2, 44100, 44100);
+    const track = {
+      ...makeTrack("strings"),
+      attack: 0.005,
+      release: 0.02,
+      pan: -1,
+    };
+    const first = pianoVoice(ctx, track, 60, ctx.destination);
+    const other = pianoVoice(ctx, { ...track, pan: 1 }, 67, ctx.destination);
+    const released = ctx.suspend(0.25).then(async () => {
+      first.release();
+      first.release(); // Duplicate keyup/cleanup is harmless.
+      await ctx.resume();
+    });
+    const rendering = ctx.startRendering();
+    await released;
+    const buffer = await rendering;
+    const rms = (channel: number, start: number, end: number) => {
+      const samples = buffer
+        .getChannelData(channel)
+        .slice(start * 44100, end * 44100);
+      return Math.sqrt(
+        samples.reduce((sum, sample) => sum + sample * sample, 0) /
+          samples.length,
+      );
+    };
+    other.release();
+    return {
+      leftBefore: rms(0, 0.1, 0.2),
+      leftAfter: rms(0, 0.4, 0.6),
+      rightAfter: rms(1, 0.4, 0.6),
+    };
+  });
+  expect(result.leftBefore).toBeGreaterThan(0.005);
+  expect(result.leftAfter).toBeLessThan(0.000001);
+  expect(result.rightAfter).toBeGreaterThan(0.005);
+});
+
+test("computer piano auditions the selected sample region at its tuned pitch", async ({
+  page,
+}) => {
+  const result = await page.evaluate(async () => {
+    const { pianoVoice, audioAssets, makeTrack } = await import(
+      "/tests/harness.ts" as string
+    );
+    const ctx = new OfflineAudioContext(1, 44100, 44100);
+    const sample = ctx.createBuffer(1, 44100, 44100);
+    sample
+      .getChannelData(0)
+      .forEach((_: number, i: number, data: Float32Array) => {
+        data[i] = Math.sin((i / 44100) * 220 * Math.PI * 2) * 0.5;
+      });
+    audioAssets.set("keyboard-sample", sample);
+    const track = {
+      ...makeTrack("grand"),
+      detune: 50,
+      sample: {
+        audio: "keyboard-sample",
+        root: 60,
+        start: 0.2,
+        end: 0.8,
+        reverse: true,
+      },
+    };
+    const voice = pianoVoice(ctx, track, 72, ctx.destination);
+    const rate = voice.source.playbackRate.value;
+    const length = voice.source.buffer!.duration;
+    const rendered = await ctx.startRendering();
+    return {
+      rate,
+      length,
+      audible: rendered
+        .getChannelData(0)
+        .some((value: number) => Math.abs(value) > 0.01),
+    };
+  });
+  expect(result.rate).toBeCloseTo(2 ** (12.5 / 12), 5);
+  expect(result.length).toBeCloseTo(0.6, 3);
+  expect(result.audible).toBe(true);
+});

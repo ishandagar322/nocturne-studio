@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   Play,
   Pause,
@@ -95,6 +95,22 @@ export default function Studio() {
     ),
     [metro, setMetro] = useState(false);
   const [dismissedEmpty, setDismissedEmpty] = useState("");
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  const [workspaceHeight, setWorkspaceHeight] = useState(0);
+  useLayoutEffect(() => {
+    const workspace = workspaceRef.current!;
+    const observer = new ResizeObserver(([entry]) =>
+      setWorkspaceHeight(entry.contentRect.height),
+    );
+    observer.observe(workspace);
+    return () => observer.disconnect();
+  }, []);
+  // Keep a ruler and usable track lanes above the editor. If the window is
+  // too short for both, the center workspace scrolls instead of clipping.
+  const editorHeight = Math.min(
+    panelHeight,
+    Math.max(300, workspaceHeight - 220 - 6),
+  );
   const empty = project.tracks.every((t) =>
     t.clips.every(
       (c) =>
@@ -523,7 +539,7 @@ export default function Studio() {
             />
           )}
         </div>
-        <div className="center-workspace">
+        <div className="center-workspace" ref={workspaceRef}>
           <Arrangement
             project={project}
             edit={edit}
@@ -546,12 +562,12 @@ export default function Studio() {
             className="panel-resizer"
             onPointerDown={(e) => {
               const y = e.clientY,
-                h = panelHeight;
+                h = editorHeight;
               const move = (event: PointerEvent) =>
                 setPanelHeight(
                   Math.max(
-                    190,
-                    Math.min(window.innerHeight - 260, h + y - event.clientY),
+                    300,
+                    Math.min(600, h + y - event.clientY),
                   ),
                 );
               const end = () => window.removeEventListener("pointermove", move);
@@ -561,7 +577,7 @@ export default function Studio() {
           >
             <i />
           </div>
-          <section className="bottom-panel" style={{ height: panelHeight }}>
+          <section className="bottom-panel" style={{ height: editorHeight }}>
             <div className="panel-tab-bar">
               <nav>
                 {tabs.map((tab) => (
@@ -582,7 +598,7 @@ export default function Studio() {
                   setPanelHeight(
                     panelHeight > 400
                       ? 325
-                      : Math.min(600, window.innerHeight - 260),
+                      : 600,
                   )
                 }
               >

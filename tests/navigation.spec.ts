@@ -1,30 +1,43 @@
 import { expect, test } from "@playwright/test";
 
-test("expanding the editor reserves visible track lanes and reclamps after a resize", async ({
+test("editor expansion and resizing keep track lanes and lower controls reachable", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 841 });
   await page.goto("/");
   await expect(page.locator(".track-row").first()).toBeVisible();
   await expect(page.locator(".welcome-strip")).toBeVisible();
-  await page.getByRole("button", { name: "Expand or reduce editor" }).click();
 
-  const geometry = () => page.evaluate(() => {
-    const center = document.querySelector<HTMLElement>(".center-workspace")!;
-    const arrangement = document.querySelector<HTMLElement>(".arrangement-scroll")!;
-    const ruler = document.querySelector<HTMLElement>(".timeline-ruler")!;
-    const panel = document.querySelector<HTMLElement>(".bottom-panel")!;
-    const velocity = document.querySelector<HTMLElement>(".velocity-editor")!;
-    return {
-      lanes: arrangement.clientHeight - ruler.offsetHeight,
-      clipped: center.scrollHeight - center.clientHeight,
-      editorHeight: panel.offsetHeight,
-      velocityInsideEditor: velocity.getBoundingClientRect().bottom <= panel.getBoundingClientRect().bottom + 1,
-    };
-  });
-  await expect.poll(async () => (await geometry()).clipped).toBeLessThanOrEqual(1);
+  const geometry = () =>
+    page.evaluate(() => {
+      const center = document.querySelector<HTMLElement>(".center-workspace")!;
+      const arrangement = document.querySelector<HTMLElement>(
+        ".arrangement-scroll",
+      )!;
+      const ruler = document.querySelector<HTMLElement>(".timeline-ruler")!;
+      const panel = document.querySelector<HTMLElement>(".bottom-panel")!;
+      const velocity = document.querySelector<HTMLElement>(".velocity-editor")!;
+      return {
+        lanes: arrangement.clientHeight - ruler.offsetHeight,
+        clipped: center.scrollHeight - center.clientHeight,
+        editorHeight: panel.offsetHeight,
+        velocityInsideEditor:
+          velocity.getBoundingClientRect().bottom <=
+          panel.getBoundingClientRect().bottom + 1,
+      };
+    });
+  await expect
+    .poll(async () => (await geometry()).clipped)
+    .toBeLessThanOrEqual(1);
   expect((await geometry()).lanes).toBeGreaterThanOrEqual(64);
   expect((await geometry()).velocityInsideEditor).toBe(true);
+
+  const toggle = page.getByRole("button", { name: "Expand or reduce editor" });
+  await toggle.click();
+  await expect.poll(async () => (await geometry()).editorHeight).toBe(600);
+  expect((await geometry()).lanes).toBeGreaterThanOrEqual(64);
+  expect((await geometry()).velocityInsideEditor).toBe(true);
+  await toggle.click();
 
   // Smaller than the usable minimum for both panes: native outer scrolling
   // must replace hidden overflow, not squeeze the ruler over every lane.
@@ -34,7 +47,9 @@ test("expanding the editor reserves visible track lanes and reclamps after a res
   expect((await geometry()).clipped).toBeGreaterThan(0);
   const center = page.locator(".center-workspace");
   await expect(center).toHaveCSS("overflow-y", "auto");
-  await center.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await center.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
   const visible = await page.locator(".velocity-editor").evaluate((el) => {
     const viewport = el.closest(".center-workspace")!.getBoundingClientRect();
     const rect = el.getBoundingClientRect();
@@ -42,8 +57,17 @@ test("expanding the editor reserves visible track lanes and reclamps after a res
   });
   expect(visible).toBe(true);
 
+  // Expand is still a real action when auto-fit is already at its minimum.
+  await toggle.click();
+  await expect.poll(async () => (await geometry()).editorHeight).toBe(600);
+  expect((await geometry()).lanes).toBeGreaterThanOrEqual(64);
+  await toggle.click();
+  await expect.poll(async () => (await geometry()).editorHeight).toBe(300);
+
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await expect.poll(async () => (await geometry()).clipped).toBeLessThanOrEqual(1);
+  await expect
+    .poll(async () => (await geometry()).clipped)
+    .toBeLessThanOrEqual(1);
   expect((await geometry()).lanes).toBeGreaterThanOrEqual(64);
 });
 
@@ -54,14 +78,24 @@ test("short-window library results stay reachable and scroll in both directions"
   await page.goto("/");
   const results = page.locator(".sound-list");
   await expect(results.locator(".sound-row").first()).toBeAttached();
-  expect(await results.evaluate((el) => el.clientHeight)).toBeGreaterThanOrEqual(160);
+  expect(
+    await results.evaluate((el) => el.clientHeight),
+  ).toBeGreaterThanOrEqual(160);
   await results.scrollIntoViewIfNeeded();
   await results.hover();
   await page.mouse.wheel(0, 300);
-  await expect.poll(() => results.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await expect
+    .poll(() => results.evaluate((el) => el.scrollTop))
+    .toBeGreaterThan(0);
   const down = await results.evaluate((el) => el.scrollTop);
   await page.mouse.wheel(0, -200);
-  await expect.poll(() => results.evaluate((el) => el.scrollTop)).toBeLessThan(down);
-  await page.locator(".library").evaluate((el) => { el.scrollTop = 0; });
-  await expect(page.getByRole("textbox", { name: "Search library" })).toBeInViewport();
+  await expect
+    .poll(() => results.evaluate((el) => el.scrollTop))
+    .toBeLessThan(down);
+  await page.locator(".library").evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await expect(
+    page.getByRole("textbox", { name: "Search library" }),
+  ).toBeInViewport();
 });

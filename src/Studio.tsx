@@ -89,7 +89,7 @@ export default function Studio() {
       () => window.innerWidth > 1050,
     ),
     [automation, setAutomation] = useState(false),
-    [panelHeight, setPanelHeight] = useState(325),
+    [panelHeight, setPanelHeight] = useState<number | null>(null),
     [intro, setIntro] = useState(
       () => !localStorage.getItem("nocturne-intro-dismissed"),
     ),
@@ -105,12 +105,10 @@ export default function Studio() {
     observer.observe(workspace);
     return () => observer.disconnect();
   }, []);
-  // Keep a ruler and usable track lanes above the editor. If the window is
-  // too short for both, the center workspace scrolls instead of clipping.
-  const editorHeight = Math.min(
-    panelHeight,
-    Math.max(300, workspaceHeight - 220 - 6),
-  );
+  // Auto-fit the default editor while keeping usable track lanes. Honor an
+  // explicit expansion/drag using native outer scrolling rather than clipping.
+  const editorHeight =
+    panelHeight ?? Math.min(325, Math.max(300, workspaceHeight - 220 - 6));
   const empty = project.tracks.every((t) =>
     t.clips.every(
       (c) =>
@@ -565,10 +563,7 @@ export default function Studio() {
                 h = editorHeight;
               const move = (event: PointerEvent) =>
                 setPanelHeight(
-                  Math.max(
-                    300,
-                    Math.min(600, h + y - event.clientY),
-                  ),
+                  Math.max(300, Math.min(600, h + y - event.clientY)),
                 );
               const end = () => window.removeEventListener("pointermove", move);
               window.addEventListener("pointermove", move);
@@ -594,13 +589,7 @@ export default function Studio() {
               </nav>
               <IconButton
                 label="Expand or reduce editor"
-                onClick={() =>
-                  setPanelHeight(
-                    panelHeight > 400
-                      ? 325
-                      : 600,
-                  )
-                }
+                onClick={() => setPanelHeight(panelHeight === 600 ? null : 600)}
               >
                 <Maximize2 size={13} />
               </IconButton>
